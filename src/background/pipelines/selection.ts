@@ -4,7 +4,8 @@ import type { PageProbe } from '@/core/page';
 import { sendToTab, type SelectionTarget } from '@/shared/messages';
 import { loadSettings } from '@/shared/settings';
 import { ensureContentScript } from '../access';
-import { activeTargetTab, finishCapture, outputFormat } from '../finish';
+import { activeTargetTab } from '../capture-service';
+import { finishCapture, outputFormat } from '../finish';
 import { endJob, getJob, recordError, transitionJob } from '../jobs';
 import { stitchCapture } from '../stitch';
 import { normalizeCrop } from '@/core/crop';
@@ -74,7 +75,6 @@ export async function onSelectionDone(
     const byArea = job.mode === 'element' && page.area !== undefined;
     const image = await stitchCapture(
       job,
-      tab.windowId,
       page,
       target,
       { ...settings, image: { ...settings.image, format: outputFormat(settings) } },

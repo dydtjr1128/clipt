@@ -2,7 +2,8 @@ import type { Job } from '@/core/job';
 import { sendToTab } from '@/shared/messages';
 import { loadSettings } from '@/shared/settings';
 import { ensureContentScript } from '../access';
-import { activeTargetTab, finishCapture, outputFormat } from '../finish';
+import { activeTargetTab } from '../capture-service';
+import { finishCapture, outputFormat } from '../finish';
 import { transitionJob } from '../jobs';
 import { stitchCapture } from '../stitch';
 import { waitForPopupClosed } from './visible';
@@ -29,7 +30,6 @@ export async function runFullPageCapture(job: Job): Promise<void> {
   }
   const image = await stitchCapture(
     job,
-    tab.windowId,
     page,
     { x: 0, y: 0, w: page.viewport.w, h: page.scrollSize.h },
     { ...settings, image: { ...settings.image, format: outputFormat(settings) } },

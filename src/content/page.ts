@@ -68,6 +68,7 @@ interface SavedScroller {
 let savedScrollers: SavedScroller[] = [];
 let sliceHeight = 0;
 let outerMoved = false;
+let pendingRender: AbortController | null = null;
 
 export function setCaptureTarget(target: Element | null, area: HTMLElement | null = null): void {
   captureTarget = target;
@@ -275,12 +276,25 @@ export function hideFixed(keepDescendants = true): number {
   return hiddenFixed.size;
 }
 
-const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+function nextFrame(signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      reject(signal?.reason);
+    };
+    const frame = requestAnimationFrame(() => {
+      signal?.removeEventListener('abort', stop);
+      resolve();
+    });
+    signal?.addEventListener('abort', stop, { once: true });
+  });
+}
 
 /** 두 프레임을 기다려 스크롤·스타일 변경이 화면에 반영되게 한다 */
-export async function settleFrames(): Promise<void> {
-  await nextFrame();
-  await nextFrame();
+export async function settleFrames(signal?: AbortSignal): Promise<void> {
+  await nextFrame(signal);
+  await nextFrame(signal);
 }
 
 /** 늦게 생긴 머리글이나 스크롤 위치 보정으로 조각이 영역이나 화면 밖으로 밀렸는지 확인한다. */
@@ -294,16 +308,32 @@ function sliceVisible(area: HTMLElement | null, y: number, height: number): bool
   );
 }
 
+/** 숨겨진 탭의 requestAnimationFrame은 멈출 수 있다. 복원 후 이전 조각의 재시도도 막는다. */
+export async function scrollToY(request: ScrollRequest): Promise<ScrollPosition> {
+  const controller = new AbortController();
+  const onVisibility = () => {
+    if (document.hidden) controller.abort(new CliptError('CAPTURE_FAILED', 'capture tab hidden'));
+  };
+  pendingRender = controller;
+  document.addEventListener('visibilitychange', onVisibility, true);
+  try {
+    onVisibility();
+    return await renderSlice(request, controller.signal);
+  } finally {
+    document.removeEventListener('visibilitychange', onVisibility, true);
+    if (pendingRender === controller) pendingRender = null;
+  }
+}
+
 /** 렌더 대기 중 위치가 달라지면 한 번 더 맞춘다. 잘못된 조각을 이어 붙이지 않는다. */
-export async function scrollToY({
-  y,
-  top,
-  height,
-  lazyWaitMs,
-}: ScrollRequest): Promise<ScrollPosition> {
+async function renderSlice(
+  { y, top, height, lazyWaitMs }: ScrollRequest,
+  signal: AbortSignal,
+): Promise<ScrollPosition> {
   const area = captureArea;
   const deadline = performance.now() + 3000;
   for (let attempt = 0; attempt < 2; attempt++) {
+    signal.throwIfAborted();
     const before = area?.scrollTop ?? scrollY;
     if (area) {
       area.scrollTo({ top: y, behavior: 'instant' });
@@ -312,14 +342,15 @@ export async function scrollToY({
     } else window.scrollTo({ left: scrollX, top: y, behavior: 'instant' });
     const moved = outerMoved || Math.abs((area?.scrollTop ?? scrollY) - before) > 0.5;
     outerMoved = false;
-    await settleFrames();
+    await settleFrames(signal);
     const timedOut = await waitForContent(
       captureTarget ?? document.body,
       moved,
       lazyWaitMs,
       deadline,
+      signal,
     );
-    await settleFrames();
+    await settleFrames(signal);
     const actual = area?.scrollTop ?? scrollY;
     if (sliceVisible(area, top - actual, height)) {
       return { scrollY: actual, originY: area ? boxOf(area).y : 0, timedOut };
@@ -331,6 +362,8 @@ export async function scrollToY({
 
 /** 캡처가 끝나거나 취소되면 바꾼 것을 모두 되돌린다 */
 export function restore(): void {
+  pendingRender?.abort(new CliptError('NO_JOB', 'capture restored'));
+  pendingRender = null;
   fullPageArmed = false;
   captureTarget = null;
   selectedArea = null;

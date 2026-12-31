@@ -34,6 +34,7 @@ CI(`.github/workflows/ci.yml`)는 PR과 main 푸시마다 정적 검사·단위 
 - 확장은 E2E 전용 빌드(`npm run build:e2e`)를 쓴다. Playwright는 툴바 클릭·단축키로 activeTab을 줄 수 없어 `<all_urls>`와 고정 `key`를 더하고, `--allowlisted-extension-id`로 탭 캡처를 허용한다. 배포 빌드 manifest에 이것들이 없다는 것도 E2E가 확인한다.
 - 배포 빌드 검증(`toolbar.spec.ts`, `build: 'production'`): host 권한·고정 key·allowlist 없는 배포 빌드를 `--enable-unsafe-extension-debugging`으로 띄우고 CDP `Extensions.triggerAction`으로 실제 툴바 아이콘을 눌러 activeTab을 받는다. 툴바 팝업은 Playwright Page로 잡히지 않아 CDP 세션으로 조작한다(`toolbar.ts`). 보이는 화면·영역·요소 캡처, 탭 녹화 시작·중지, `chrome://extensions` 안내를 확인한다.
 - `scroll-render.spec.ts`는 일부 행만 늦게 그리는 목록, 창보다 큰 목록, 중첩된 스크롤 영역, 문서 스냅, 고정 높이 body, 열린 Shadow DOM의 지연 이미지를 다룬다. 결과 이미지의 행 경계와 원래 스크롤 위치·스타일을 확인한다.
+- `capture-tab.spec.ts`는 배포 빌드에서 두 탭 모두 툴바 클릭으로 권한을 받은 뒤 캡처 도중 탭을 전환한다. 결과 미생성과 원래 페이지 복원을 확인한다. Playwright가 포커스를 에뮬레이션할 수 있으므로 화면 갱신이 멈춘 경우는 `scroll-interrupt.test.ts`에서 따로 검사한다.
 - 옵션: `scaleFactor`(DPR), `windowSize`, `lang`. 조작용 확장 페이지는 `openControlWindow`로 별도 창에 띄워 대상 탭을 활성 상태로 둔다.
 - 알려진 한계: 브라우저 수준 키 입력(단축키는 `commands.onCommand` 이벤트를 직접 발생), 확장 origin의 마이크 권한(가짜 UI 플래그 없이는 권한을 줄 수 없고, 그 플래그는 탭 캡처를 막음), 실제 소리 출력, 헤드리스 탭 캡처의 프레임레이트(약 21fps).
 
