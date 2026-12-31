@@ -1,8 +1,8 @@
 import { browser, type Browser } from 'wxt/browser';
 import type { Job } from '@/core/job';
 import { loadSettings } from '@/shared/settings';
-import { captureShot } from '../capture-service';
-import { activeTargetTab, finishCapture, outputFormat } from '../finish';
+import { activeTargetTab, captureShot } from '../capture-service';
+import { finishCapture, outputFormat } from '../finish';
 import { transitionJob } from '../jobs';
 
 /**
@@ -60,7 +60,7 @@ export async function runVisibleCapture(job: Job): Promise<void> {
 
   await transitionJob(job.id, 'capturing');
   const viewport = await probeViewport(job.tabId);
-  const dataUrl = await captureShot(tab.windowId, {
+  const dataUrl = await captureShot(job, {
     format: outputFormat(settings),
     quality: settings.image.jpegQuality,
   });

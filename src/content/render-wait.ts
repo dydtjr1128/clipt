@@ -1,7 +1,20 @@
 import { deepElementFromPoint, eachElement, layoutParent, visibleRectOf } from './dom-tree';
 import { boxOf } from './scroll-area';
 
-const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', stop, { once: true });
+  });
+}
 
 function inView(el: Element): boolean {
   const box = el.getBoundingClientRect();
@@ -68,34 +81,36 @@ export async function waitForContent(
   moved: boolean,
   lazyWaitMs: number,
   limit: number,
+  signal: AbortSignal,
 ): Promise<boolean> {
   if (lazyWaitMs <= 0 || !root) return false;
   const budget = moved ? Math.max(1500, lazyWaitMs) : lazyWaitMs;
   const deadline = Math.min(limit, performance.now() + budget);
   // 로딩 표시가 생기기 전에도 스크롤 이벤트·비동기 목록 갱신이 실행될 시간을 둔다.
-  if (moved) await delay(Math.min(450, deadline - performance.now()));
+  if (moved) await delay(Math.min(450, deadline - performance.now()), signal);
   while (moved && performance.now() < deadline && hasRowGap(root)) {
-    await delay(Math.min(75, deadline - performance.now()));
+    await delay(Math.min(75, deadline - performance.now()), signal);
   }
   for (;;) {
     const { pending, images } = pendingContent(root);
     const remaining = deadline - performance.now();
     if (pending) {
       if (remaining <= 0) return true;
-      await delay(Math.min(75, remaining));
+      await delay(Math.min(75, remaining), signal);
       continue;
     }
     if (!images.length) return false;
-    let timer: number | undefined;
+    const timeout = new AbortController();
+    const stop = () => timeout.abort(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
     try {
       return await Promise.race([
         Promise.allSettled(images.map((image) => image.decode())).then(() => false),
-        new Promise<boolean>((resolve) => {
-          timer = window.setTimeout(() => resolve(true), remaining);
-        }),
+        delay(remaining, timeout.signal).then(() => true),
       ]);
     } finally {
-      clearTimeout(timer);
+      signal.removeEventListener('abort', stop);
+      timeout.abort();
     }
   }
 }

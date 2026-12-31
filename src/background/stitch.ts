@@ -68,7 +68,6 @@ function createCanvas(plan: StitchPlan): {
 
 async function drawPieces(
   job: Job,
-  windowId: number,
   page: PageProbe,
   target: StitchTarget,
   settings: Settings,
@@ -135,7 +134,7 @@ async function drawPieces(
         : { scrollY: page.scroll.y, originY: 0, timedOut: false };
     timedOut ||= position.timedOut;
     await assertActive(job.id);
-    const bitmap = await decode(await captureShot(windowId, { format: 'png' }));
+    const bitmap = await decode(await captureShot(job, { format: 'png' }));
     try {
       const r = pieceRects(
         piece,
@@ -158,7 +157,6 @@ async function drawPieces(
 
 export async function stitchCapture(
   job: Job,
-  windowId: number,
   page: PageProbe,
   target: StitchTarget,
   settings: Settings,
@@ -166,7 +164,7 @@ export async function stitchCapture(
 ): Promise<StitchResult> {
   let drawn: Awaited<ReturnType<typeof drawPieces>>;
   try {
-    drawn = await drawPieces(job, windowId, page, target, settings, options);
+    drawn = await drawPieces(job, page, target, settings, options);
   } finally {
     await sendToTab(job.tabId, 'page:restore', null).catch(() => undefined);
   }

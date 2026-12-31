@@ -1,5 +1,4 @@
-import { browser, type Browser } from 'wxt/browser';
-import { CliptError } from '@/core/errors';
+import type { Browser } from 'wxt/browser';
 import type { Job } from '@/core/job';
 import type { PageProbe } from '@/core/page';
 import type { Settings } from '@/core/settings';
@@ -42,12 +41,4 @@ export async function finishCapture(
 /** 클립보드는 PNG만 받으므로 복사 설정이면 PNG로 만든다 */
 export function outputFormat(settings: Settings): 'png' | 'jpeg' {
   return settings.afterCapture === 'clipboard' ? 'png' : settings.image.format;
-}
-
-/** 대상 탭이 살아 있고 창의 활성 탭인지 확인한다. captureVisibleTab은 활성 탭만 찍는다 */
-export async function activeTargetTab(job: Job): Promise<Browser.tabs.Tab> {
-  const tab = await browser.tabs.get(job.tabId).catch(() => null);
-  if (!tab) throw new CliptError('TAB_CLOSED');
-  if (!tab.active) throw new CliptError('CAPTURE_FAILED', 'target tab is not active');
-  return tab;
 }
