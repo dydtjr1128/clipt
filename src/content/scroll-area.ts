@@ -5,34 +5,70 @@ import {
   boxOf,
   layoutParent,
   overflowOf,
+  scrollingElement,
+  viewportBox,
 } from './dom-tree';
 
 /**
  * 문서 대신 스크롤하며 이어 붙일 영역(스크롤 상자) 찾기 (docs/architecture.md 8.1절).
  * 앱형 페이지는 문서가 아니라 안쪽 상자(body 포함)가 스크롤되므로 그 상자를 스크롤해야 전체 내용을 담는다.
  */
-function scrollingElement(): Element {
-  return document.scrollingElement ?? document.documentElement;
-}
-
-/** 창에서 가로 스크롤바가 차지하는 높이는 조각에 넣지 않는다. */
-export function viewportHeight(): number {
-  const root = document.compatMode === 'BackCompat' ? document.body : document.documentElement;
-  return Math.min(innerHeight, root?.clientHeight || innerHeight);
-}
-
-/** 사용자가 세로로 스크롤할 수 있는 상자인지. 문서 스크롤은 창 스크롤로 다룬다 */
-function scrollsY(el: Element): el is HTMLElement {
-  if (!(el instanceof HTMLElement) || el === scrollingElement()) return false;
-  if (el === document.documentElement || el.scrollHeight <= el.clientHeight + 1) return false;
-  const overflow = overflowOf(el).y;
+function allowsScroll(overflow: string) {
   return overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay';
 }
 
-/** 선택한 상자를 가리는 바깥 스크롤 영역을 안쪽부터 찾는다. 스크롤로 드러낼 수 없는 잘림은 null. */
+/** 사용자가 드러낼 수 있는 축만 펼친다. hidden으로 가려 둔 내용은 스크롤하지 않는다. */
+export function scrollsX(el: Element): el is HTMLElement {
+  return (
+    el instanceof HTMLElement &&
+    el !== scrollingElement() &&
+    el !== document.documentElement &&
+    el.scrollWidth > el.clientWidth &&
+    allowsScroll(overflowOf(el).x)
+  );
+}
+
+export function scrollsY(el: Element): el is HTMLElement {
+  return (
+    el instanceof HTMLElement &&
+    el !== scrollingElement() &&
+    el !== document.documentElement &&
+    el.scrollHeight > el.clientHeight &&
+    allowsScroll(overflowOf(el).y)
+  );
+}
+
+/** 첫 가로 스크롤 조상까지, 바깥에서 영구적으로 가린 폭만 뺀다. 세로 스크롤은 유지한다. */
+export function captureBox(el: HTMLElement, sizes?: ReadonlyMap<Element, DOMRectReadOnly>) {
+  const box = boxOf(el, sizes?.get(el));
+  const width = box.w;
+  const root = scrollingElement();
+  for (
+    let node = layoutParent(el);
+    node && node !== document.documentElement && node !== root;
+    node = layoutParent(node)
+  ) {
+    const { x } = overflowOf(node);
+    if (x === 'visible') continue;
+    if (scrollsX(node)) break;
+    const parent = boxOf(node, sizes?.get(node));
+    const end = Math.min(box.x + box.w, parent.x + parent.w);
+    box.x = Math.max(box.x, parent.x);
+    box.w = Math.max(0, end - box.x);
+  }
+  const hidden = width - box.w;
+  return {
+    box,
+    hidden,
+    scrollWidth: scrollsX(el) ? el.scrollWidth - hidden : box.w,
+    scrollHeight: scrollsY(el) ? el.scrollHeight : box.h,
+  };
+}
+
+/** 선택한 상자를 가리는 바깥 스크롤 영역을 안쪽부터 찾는다. 두 축의 스크롤 조상이 다를 수 있다. */
 export function outerScrollers(el: HTMLElement): HTMLElement[] | null {
-  let box = boxOf(el);
-  if (box.h < 1 || transformed(el)) return null;
+  const box = boxOf(el);
+  if (box.h < 1 || box.w < 1 || transformed(el)) return null;
   const parents: HTMLElement[] = [];
   const root = scrollingElement();
   for (
@@ -40,12 +76,30 @@ export function outerScrollers(el: HTMLElement): HTMLElement[] | null {
     node && node !== document.documentElement && node !== root;
     node = layoutParent(node)
   ) {
-    if (overflowOf(node).y === 'visible') continue;
+    const overflow = overflowOf(node);
+    if (overflow.x === 'visible' && overflow.y === 'visible') continue;
     const outer = boxOf(node);
-    if (box.y >= outer.y - 1 && box.y + box.h <= outer.y + outer.h + 1) continue;
-    if (!scrollsY(node) || outer.h < 1 || transformed(node)) return null;
+    const x = scrollsX(node) && (box.x < outer.x - 1 || box.x + box.w > outer.x + outer.w + 1);
+    const y =
+      overflow.y !== 'visible' && (box.y < outer.y - 1 || box.y + box.h > outer.y + outer.h + 1);
+    if (!x && !y) continue;
+    if (
+      !(node instanceof HTMLElement) ||
+      (y && !scrollsY(node)) ||
+      outer.w < 1 ||
+      outer.h < 1 ||
+      transformed(node)
+    )
+      return null;
     parents.push(node);
-    box = outer;
+    if (x) {
+      box.x = outer.x;
+      box.w = outer.w;
+    }
+    if (y) {
+      box.y = outer.y;
+      box.h = outer.h;
+    }
   }
   return parents;
 }
@@ -59,8 +113,9 @@ function transformed(el: HTMLElement): boolean {
   return Math.abs(r.width - el.offsetWidth) > 1 || Math.abs(r.height - el.offsetHeight) > 1;
 }
 
-/** 요소를 세로로 가린 가장 가까운 overflow 조상. 가리는 조상이 없으면 null */
-function nearestClipperY(el: Element): Element | null {
+/** 스크롤되는 요소 자신이나 대상의 일부를 가린 가장 가까운 스크롤 상자를 쓴다. */
+export function scrollAreaOf(el: Element): HTMLElement | null {
+  if (scrollsX(el) || scrollsY(el)) return outerScrollers(el) ? el : null;
   const r = el.getBoundingClientRect();
   const root = scrollingElement();
   for (
@@ -68,20 +123,18 @@ function nearestClipperY(el: Element): Element | null {
     node && node !== document.documentElement && node !== root;
     node = layoutParent(node)
   ) {
-    if (overflowOf(node).y === 'visible') continue;
+    const overflow = overflowOf(node);
+    if (overflow.x === 'visible' && overflow.y === 'visible') continue;
     const box = boxOf(node);
-    if (r.top < box.y - 0.5 || r.bottom > box.y + box.h + 0.5) return node;
+    const x = overflow.x !== 'visible' && (r.left < box.x - 0.5 || r.right > box.x + box.w + 0.5);
+    const y = overflow.y !== 'visible' && (r.top < box.y - 0.5 || r.bottom > box.y + box.h + 0.5);
+    if (!x && !y) continue;
+    if ((x && scrollsX(node)) || (y && scrollsY(node))) {
+      return outerScrollers(node) ? node : null;
+    }
+    if (y) return null;
   }
   return null;
-}
-
-/**
- * 요소 캡처에서 문서 대신 스크롤할 영역: 스크롤되는 요소 자신, 아니면 요소를 세로로 가린 가장 가까운 조상이
- * 스크롤되는 상자일 때. 바깥 스크롤로도 드러낼 수 없는 경우는 보이는 부분만 담는다
- */
-export function scrollAreaOf(el: Element): HTMLElement | null {
-  const area = scrollsY(el) ? el : nearestClipperY(el);
-  return area && scrollsY(area) && outerScrollers(area) ? area : null;
 }
 
 /** 페이지가 문서 스크롤을 막아 둔 앱 화면인지. 뷰포트 overflow는 html, html이 visible이면 body에서 온다 */
@@ -151,8 +204,8 @@ export function mainScrollArea(): HTMLElement | null {
     }
   }
   return best &&
-    best.clientHeight <= viewportHeight() &&
-    outerScrollers(best)?.length === 0 &&
+    best.clientHeight <= viewportBox().h &&
+    outerScrollers(best)?.every((parent) => !scrollsY(parent)) &&
     onTop(best)
     ? best
     : null;

@@ -16,7 +16,7 @@ import { createOverlay, el, type Overlay } from './overlay/host';
 /**
  * 드래그 영역 선택 UI (docs/ux-design.md 6절).
  * 선택은 문서 좌표로 보관해 드래그 중 가장자리 자동 스크롤로 뷰포트 밖까지 넓힐 수 있다.
- * 가로는 현재 보이는 열 안으로 제한한다(스티칭은 세로만 이어 붙인다).
+ * 드래그할 수 있는 가로 범위는 현재 화면 안으로 제한한다.
  */
 export interface RegionTarget {
   /** 뷰포트 기준 x (CSS px) */

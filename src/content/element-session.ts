@@ -1,8 +1,15 @@
 import { h, render } from 'preact';
 import { current, moveSibling, selectionOf, withDepth, type Selection } from '@/core/element-path';
-import { domTree, labelOf, selectionRect, sizeOf, visibleRectOf } from './dom-tree';
+import {
+  domTree,
+  documentScrollsX,
+  labelOf,
+  selectionRect,
+  sizeOf,
+  visibleRectOf,
+} from './dom-tree';
 import { startElementPicker } from './element-picker';
-import { scrollAreaOf } from './scroll-area';
+import { captureBox, scrollAreaOf, scrollsX, scrollsY } from './scroll-area';
 import { el } from './overlay/host';
 import { SelectionPanel } from './panel/SelectionPanel';
 import type { RegionTarget } from './region-selector';
@@ -65,14 +72,15 @@ function clampPosition(
 
 /**
  * 확정 대상: x는 뷰포트, y는 문서 기준. overflow 조상에 잘린 부분은 빼고,
- * 가로는 화면 안으로 자른다(스티칭은 세로만). 스크롤 영역에 가린 요소를 펼쳐 담을 때는
+ * 가로는 녹화하거나 문서를 좌우로 스크롤할 수 없을 때 화면 안으로 자른다. 스크롤 영역에 가린 요소를 펼쳐 담을 때는
  * 캡처 직전 page:prepare가 영역 내용 기준으로 다시 잰다.
  */
 export function targetOf(element: Element, forRecording: boolean): RegionTarget {
   const r =
     element === document.body ? selectionRect(element, forRecording) : visibleRectOf(element).rect;
-  const left = Math.max(0, r.left);
-  const right = Math.min(innerWidth, r.right);
+  const wide = !forRecording && documentScrollsX();
+  const left = wide ? r.left : Math.max(0, r.left);
+  const right = wide ? r.right : Math.min(innerWidth, r.right);
   const top = Math.max(0, r.top + scrollY);
   const bottom = r.bottom + scrollY;
   return {
@@ -84,18 +92,26 @@ export function targetOf(element: Element, forRecording: boolean): RegionTarget 
 }
 
 /**
- * 결과에서 빠지는 부분이 있는지. 캡처는 요소를 가린 스크롤 영역을 스크롤해 세로로 펼치므로
- * 그 영역이 있으면 가로로 잘린 부분만 빠진다. 녹화는 보이는 화면만 담는다
+ * 캡처는 스크롤로 드러낼 수 있는 부분까지 이어 붙인다. 녹화는 보이는 부분만 담는다.
  */
 export function clipOf(
   element: Element,
   forRecording: boolean,
 ): { area: HTMLElement | null; clipped: boolean } {
-  const visible = visibleRectOf(element);
   const area = forRecording ? null : scrollAreaOf(element);
-  if (!area) return { area: null, clipped: visible.clipped };
-  const width = element.getBoundingClientRect().width;
-  return { area, clipped: Math.round(visible.rect.width) < Math.round(width) };
+  if (!area) return { area, clipped: visibleRectOf(element).clipped };
+  const { box, hidden } = captureBox(area);
+  if (element === area) return { area, clipped: hidden > 0.5 };
+  const { rect, clipped } = visibleRectOf(element, undefined, area);
+  // 바깥에서 세로를, 안쪽에서 가로를 움직이는 표도 두 축 모두 드러낼 수 있다.
+  return {
+    area,
+    clipped:
+      clipped ||
+      hidden > 0.5 ||
+      (!scrollsX(area) && (rect.left < box.x - 0.5 || rect.right > box.x + box.w + 0.5)) ||
+      (!scrollsY(area) && (rect.top < box.y - 0.5 || rect.bottom > box.y + box.h + 0.5)),
+  };
 }
 
 export function startElementSession(options: ElementSessionOptions): () => void {
@@ -187,6 +203,8 @@ export function startElementSession(options: ElementSessionOptions): () => void 
   function renderPanel(target: Element): void {
     if (!selection || !position) return;
     const sel = selection;
+    const clip = clipOf(target, options.forRecording);
+    const area = clip.area === target ? captureBox(clip.area) : null;
     render(
       h(SelectionPanel, {
         forRecording: options.forRecording,
@@ -196,8 +214,12 @@ export function startElementSession(options: ElementSessionOptions): () => void 
           tag: target.localName,
           id: target.id,
           classes: [...target.classList].slice(0, 6),
-          size: sizeOf(selectionRect(target, options.forRecording)),
-          clipped: clipOf(target, options.forRecording).clipped,
+          size: sizeOf(
+            area
+              ? { width: area.scrollWidth, height: area.scrollHeight }
+              : selectionRect(target, options.forRecording),
+          ),
+          clipped: clip.clipped,
         },
         position,
         follow,

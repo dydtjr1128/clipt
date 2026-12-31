@@ -1,7 +1,9 @@
+import type { ScrollPosition } from './page';
+
 /**
  * 스크롤 스티칭 계획 (docs/architecture.md 8.1절). 브라우저 API에 의존하지 않는다.
  * 좌표는 모두 스크롤하는 대상(문서 또는 스크롤 영역)의 내용 기준 CSS px이며,
- * device px 변환은 drawPiece 단계에서 한다.
+ * 조각의 경계는 물리 픽셀에서 계산한다.
  */
 
 /** Chrome 캔버스 한계: 한 변 32767px, 면적 16384² */
@@ -9,35 +11,34 @@ export const CANVAS_MAX_SIDE = 32767;
 export const CANVAS_MAX_AREA = 16384 * 16384;
 
 export interface StitchInput {
-  /** 캡처할 범위 (CSS px). x는 뷰포트, y는 스크롤하는 대상의 내용 기준 */
+  /** 문서 또는 안쪽 스크롤 영역의 내용 기준 좌표 */
   target: { x: number; y: number; w: number; h: number };
-  /** 한 번에 보이는 크기 (뷰포트 또는 스크롤 영역의 안쪽 상자) */
   viewport: { w: number; h: number };
-  /** 스크롤하는 대상(문서 또는 스크롤 영역)의 전체 스크롤 높이 */
-  scrollHeight: number;
-  /** 현재 세로 스크롤 위치. 대상이 이미 화면 안에 있으면 스크롤하지 않는다 */
-  currentScrollY: number;
-  /** 스크롤 영역의 안쪽 상단. 문서이면 0 */
-  originY?: number;
+  scrollSize: { w: number; h: number };
+  scroll: { x: number; y: number };
+  /** 안쪽 상자의 화면 위치. 문서이면 (0, 0) */
+  origin?: { x: number; y: number };
   dpr: number;
   maxSide?: number;
   maxArea?: number;
 }
 
 export interface StitchPiece {
-  /** 이 조각을 찍기 위해 요청할 스크롤 위치 */
+  scrollX: number;
   scrollY: number;
-  /** 대상 안에서 이 조각이 시작하는 위치 (0부터) */
-  offset: number;
-  /** 조각 높이 */
+  /** 캡처 대상 안에서의 위치와 크기 (CSS px) */
+  offsetX: number;
+  offsetY: number;
+  width: number;
   height: number;
 }
 
 export interface StitchPlan {
-  pieces: StitchPiece[];
+  columns: number;
+  total: number;
+  piece: (index: number) => StitchPiece;
   /** 캔버스 한계 때문에 줄인 배율 (1이면 원본) */
   scale: number;
-  /** 결과 이미지 크기 (device px) */
   width: number;
   height: number;
 }
@@ -47,72 +48,108 @@ export function deviceEdge(css: number, dpr: number): number {
   return Math.round(Math.fround(css * dpr));
 }
 
-export function planStitch(input: StitchInput): StitchPlan {
-  const { target, viewport, dpr, originY = 0 } = input;
-  const maxSide = input.maxSide ?? CANVAS_MAX_SIDE;
-  const maxArea = input.maxArea ?? CANVAS_MAX_AREA;
-  const top = Math.max(0, target.y);
-  const bottom = Math.min(Math.max(input.scrollHeight, top), target.y + target.h);
-  const rawWidth = deviceEdge(target.x + target.w, dpr) - deviceEdge(target.x, dpr);
-  const first = deviceEdge(originY + top, dpr);
-  const rawHeight = deviceEdge(originY + bottom, dpr) - first;
-  const pieces: StitchPiece[] = [];
+/** 한쪽 변만 길어도 축소된 캔버스에는 짧은 변이 최소 1px 남는다. */
+function scaledEdge(px: number, scale: number): number {
+  return px === 0 ? 0 : Math.max(1, Math.floor(px * scale));
+}
 
-  const visibleNow = top >= input.currentScrollY && bottom <= input.currentScrollY + viewport.h;
-  if (visibleNow && bottom > top) {
-    pieces.push({ scrollY: input.currentScrollY, offset: 0, height: rawHeight / dpr });
-  } else if (viewport.h > 0) {
-    // 145 CSS px × 1.25는 181.25px이다. 182px을 복사하면 바깥 테두리가 섞인다.
-    // 정수 픽셀로 전진하고 스크롤 요청만 CSS 좌표로 돌려 누적 오차를 피한다.
-    const step = Math.max(1, Math.floor(Math.fround(viewport.h * dpr)));
-    const origin = deviceEdge(originY, dpr);
-    const maxScroll = Math.max(0, deviceEdge(originY + input.scrollHeight, dpr) - origin - step);
-    for (let px = 0; px < rawHeight; px += step) {
-      const scroll = Math.min(first - origin + px, maxScroll);
-      pieces.push({
-        scrollY: scroll / dpr,
-        offset: px / dpr,
-        height: Math.min(step, rawHeight - px) / dpr,
-      });
-    }
-  }
-
-  const scale = Math.min(
-    1,
-    maxSide / Math.max(rawWidth, 1),
-    maxSide / Math.max(rawHeight, 1),
-    Math.sqrt(maxArea / Math.max(rawWidth * rawHeight, 1)),
-  );
+/** 한 축을 정수 픽셀로 나눈다. 145 CSS px × 1.25에서 182px을 복사하면 테두리가 섞일 수 있다. */
+function planAxis(
+  start: number,
+  size: number,
+  view: number,
+  extent: number,
+  current: number,
+  origin: number,
+  dpr: number,
+) {
+  const from = Math.max(0, start);
+  const to = Math.min(extent, start + size);
+  const first = deviceEdge(origin + from, dpr);
+  const pixels = Math.max(0, deviceEdge(origin + to, dpr) - first);
+  const visible = from >= current && to <= current + view;
+  const step = visible ? Math.max(1, pixels) : Math.max(1, Math.floor(Math.fround(view * dpr)));
+  const base = deviceEdge(origin, dpr);
+  const maxScroll = Math.max(0, deviceEdge(origin + extent, dpr) - base - step);
   return {
-    pieces,
-    scale,
-    width: Math.max(1, Math.floor(rawWidth * scale)),
-    height: Math.max(1, Math.floor(rawHeight * scale)),
+    pixels,
+    count: Math.ceil(pixels / step),
+    at(index: number) {
+      const offset = index * step;
+      return {
+        scroll: visible ? current : Math.min(first - base + offset, maxScroll) / dpr,
+        offset: offset / dpr,
+        size: Math.min(step, pixels - offset) / dpr,
+      };
+    },
   };
 }
 
-/**
- * 조각을 결과 캔버스에 그릴 원본·대상 사각형(device px).
- * 이웃 조각의 경계를 같은 반올림으로 계산해 이음새에 틈이나 겹침이 생기지 않게 한다.
- * originY는 스크롤하는 대상이 화면에서 시작하는 위치(문서는 0, 스크롤 영역은 안쪽 상자의 뷰포트 y)다.
- */
+export function planStitch(input: StitchInput): StitchPlan {
+  const { target, viewport, scrollSize, scroll, dpr, origin = { x: 0, y: 0 } } = input;
+  const x = planAxis(target.x, target.w, viewport.w, scrollSize.w, scroll.x, origin.x, dpr);
+  const y = planAxis(target.y, target.h, viewport.h, scrollSize.h, scroll.y, origin.y, dpr);
+  const scale = Math.min(
+    1,
+    (input.maxSide ?? CANVAS_MAX_SIDE) / Math.max(x.pixels, 1),
+    (input.maxSide ?? CANVAS_MAX_SIDE) / Math.max(y.pixels, 1),
+    Math.sqrt((input.maxArea ?? CANVAS_MAX_AREA) / Math.max(x.pixels * y.pixels, 1)),
+  );
+  return {
+    columns: x.count,
+    total: x.count * y.count,
+    // 큰 표도 가로×세로 개수만큼 객체를 미리 만들지 않는다.
+    piece(index) {
+      const row = Math.floor(index / x.count);
+      const column = index % x.count;
+      // 다음 줄은 반대 방향으로 이동해 같은 열을 유지한 채 세로로만 스크롤한다.
+      const col = x.at(row % 2 ? x.count - 1 - column : column);
+      const line = y.at(row);
+      return {
+        scrollX: col.scroll,
+        scrollY: line.scroll,
+        offsetX: col.offset,
+        offsetY: line.offset,
+        width: col.size,
+        height: line.size,
+      };
+    },
+    scale,
+    width: scaledEdge(x.pixels, scale),
+    height: scaledEdge(y.pixels, scale),
+  };
+}
+
+/** 양쪽 이웃과 같은 경계를 공유한다. 요청 위치와 달리 끝에 걸린 스크롤은 실제 값으로 자른다. */
 export function pieceRects(
   piece: StitchPiece,
-  capturedScrollY: number,
-  target: { x: number; y: number; w: number },
+  position: Omit<ScrollPosition, 'timedOut'>,
+  target: { x: number; y: number },
   dpr: number,
   scale: number,
-  originY = 0,
 ) {
-  const top = Math.max(0, target.y);
-  // 원본과 결과의 높이를 따로 반올림하면 drawImage가 한 조각을 늘리거나 줄인다.
-  const start = deviceEdge(piece.offset, dpr);
-  const end = deviceEdge(piece.offset + piece.height, dpr);
-  const sy = deviceEdge(originY + top, dpr) + start - deviceEdge(capturedScrollY, dpr);
-  const sh = end - start;
-  const sx = deviceEdge(target.x, dpr);
-  const sw = deviceEdge(target.x + target.w, dpr) - sx;
-  const dy = Math.floor(start * scale);
-  const dh = Math.floor(end * scale) - dy;
-  return { sx, sy, sw, sh, dx: 0, dy, dw: Math.max(1, Math.floor(sw * scale)), dh };
+  const left = deviceEdge(piece.offsetX, dpr);
+  const top = deviceEdge(piece.offsetY, dpr);
+  const right = deviceEdge(piece.offsetX + piece.width, dpr);
+  const bottom = deviceEdge(piece.offsetY + piece.height, dpr);
+  const sx =
+    deviceEdge(position.originX + Math.max(0, target.x), dpr) +
+    left -
+    deviceEdge(position.scrollX, dpr);
+  const sy =
+    deviceEdge(position.originY + Math.max(0, target.y), dpr) +
+    top -
+    deviceEdge(position.scrollY, dpr);
+  const dx = scaledEdge(left, scale);
+  const dy = scaledEdge(top, scale);
+  return {
+    sx,
+    sy,
+    sw: right - left,
+    sh: bottom - top,
+    dx,
+    dy,
+    dw: scaledEdge(right, scale) - dx,
+    dh: scaledEdge(bottom, scale) - dy,
+  };
 }
