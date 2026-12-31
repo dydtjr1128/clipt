@@ -1,5 +1,12 @@
 import { listen, send } from '@/shared/messages';
-import { hideFixed, isCapturing, prepare, probeFullPage, restore, scrollToY } from '@/content/page';
+import {
+  hideFixed,
+  isCapturing,
+  prepare,
+  probeFullPage,
+  restore,
+  scrollToPiece,
+} from '@/content/page';
 import { cancelSelection, startSelection, stopWatchingResize } from '@/content/selection';
 import { cancelCountdown, runCountdown } from '@/content/countdown';
 import { hideIndicator, showIndicator, updateIndicator } from '@/content/rec-indicator';
@@ -24,7 +31,7 @@ export default defineContentScript({
       'page:probe': () => probeFullPage(),
       'page:prepare': (options) => prepare(options),
       'page:hideFixed': (options) => hideFixed(options?.keepDescendants ?? true),
-      'page:scrollTo': scrollToY,
+      'page:scrollTo': scrollToPiece,
       'page:restore': () => {
         restore();
         return null;

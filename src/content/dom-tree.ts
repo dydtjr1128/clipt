@@ -104,17 +104,58 @@ export function labelOf(el: Element): string {
   });
 }
 
-/** 높이가 고정된 body 밖으로 흐르는 본문도 문서 스크롤로 볼 수 있다. 녹화는 원래 상자를 쓴다. */
-export function selectionRect(el: Element, forRecording: boolean): DOMRect {
-  const r = el.getBoundingClientRect();
-  if (forRecording || el !== document.body || overflowOf(el).y !== 'visible') return r;
-  const root = document.scrollingElement ?? document.documentElement;
-  if (root.scrollHeight <= innerHeight) return r;
-  const height = Math.min(el.scrollHeight, root.scrollHeight - scrollY - r.top);
-  return height > r.height ? new DOMRect(r.left, r.top, r.width, height) : r;
+export function scrollingElement(): Element {
+  return document.scrollingElement ?? document.documentElement;
 }
 
-export function sizeOf(r: DOMRect): string {
+/** 창 가장자리의 스크롤바가 차지하는 공간은 조각에서 제외한다. */
+export function viewportBox() {
+  const root = document.compatMode === 'BackCompat' ? document.body : document.documentElement;
+  return {
+    x: 0,
+    y: 0,
+    w: Math.min(innerWidth, root?.clientWidth || innerWidth),
+    h: Math.min(innerHeight, root?.clientHeight || innerHeight),
+  };
+}
+
+export function documentScrollsX(): boolean {
+  if (scrollingElement().scrollWidth <= viewportBox().w) return false;
+  const root = getComputedStyle(document.documentElement);
+  const overflow =
+    root.overflowX === 'visible' && root.overflowY === 'visible' && document.body
+      ? getComputedStyle(document.body).overflowX
+      : root.overflowX;
+  return overflow !== 'hidden' && overflow !== 'clip';
+}
+
+export function rightOrigin(el: Element): boolean {
+  // 표준 모드에서도 문서의 가로 방향은 body가 결정할 수 있다.
+  const style = getComputedStyle(el === scrollingElement() ? (document.body ?? el) : el);
+  return style.writingMode === 'horizontal-tb'
+    ? style.direction === 'rtl'
+    : style.writingMode.endsWith('-rl');
+}
+
+/** body 너머로 흐르는 표도 문서 스크롤로 볼 수 있다. 녹화는 원래 상자를 쓴다. */
+export function selectionRect(el: Element, forRecording: boolean): DOMRect {
+  const r = el.getBoundingClientRect();
+  if (forRecording || el !== document.body) return r;
+  const root = scrollingElement();
+  const overflow = overflowOf(el);
+  const width =
+    overflow.x === 'visible' && documentScrollsX()
+      ? Math.max(r.width, Math.min(el.scrollWidth, root.scrollWidth))
+      : r.width;
+  const left = width > r.width && rightOrigin(root) ? r.right - width : r.left;
+  const height =
+    overflow.y === 'visible' && root.scrollHeight > innerHeight
+      ? Math.max(r.height, Math.min(el.scrollHeight, root.scrollHeight - scrollY - r.top))
+      : r.height;
+  return new DOMRect(left, r.top, width, height);
+}
+
+export function sizeOf(r: Pick<DOMRect, 'width' | 'height'>): string {
   return `${Math.round(r.width)}×${Math.round(r.height)}`;
 }
 
@@ -155,6 +196,8 @@ export function boxOf(el: Element, content?: DOMRectReadOnly) {
 export function visibleRectOf(
   el: Element,
   sizes?: ReadonlyMap<Element, DOMRectReadOnly>,
+  /** 이 상자부터는 스크롤로 드러내므로 그 안에서 이미 가린 부분만 자른다. */
+  stopBefore?: Element,
 ): { rect: DOMRect; clipped: boolean } {
   const r = el.getBoundingClientRect();
   let left = r.left;
@@ -167,7 +210,7 @@ export function visibleRectOf(
     node && node !== document.documentElement;
     node = layoutParent(node)
   ) {
-    if (node === scroller) break;
+    if (node === scroller || node === stopBefore) break;
     const overflow = overflowOf(node);
     const clipsX = overflow.x !== 'visible';
     const clipsY = overflow.y !== 'visible';

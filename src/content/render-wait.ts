@@ -46,30 +46,36 @@ function pendingContent(root: Element) {
   return { pending, images };
 }
 
-/** 가상 목록이 이전 행을 아직 교체하지 않으면 긴 바탕의 일부가 빈다. 여백일 수도 있어 경고하지 않는다. */
-function hasRowGap(root: Element): boolean {
+/** 가상 표에서 보이는 행·열을 아직 교체하지 않았다면 큰 바탕의 일부가 빈다. */
+function hasCellGap(root: Element): boolean {
   const { rect } = visibleRectOf(root);
   const box = boxOf(root);
   const top = Math.max(0, rect.top, box.y);
   const bottom = Math.min(innerHeight, rect.bottom, box.y + box.h);
-  const left = Math.max(0, rect.left);
-  const right = Math.min(innerWidth, rect.right);
+  const left = Math.max(0, rect.left, box.x);
+  const right = Math.min(innerWidth, rect.right, box.x + box.w);
   if (top >= bottom || left >= right) return false;
-  // 미리 그린 행이 조각 끝의 몇 px만 남기고 덮을 수도 있으므로 첫·끝 픽셀 안쪽을 찍는다.
+  // 미리 그린 셀이 일부만 남은 경우도 확인한다. 빈 여백일 수도 있으므로 경고하지 않는다.
+  const xs =
+    root.scrollWidth > right - left + 1
+      ? [left + 0.5, (left + right) / 2, right - 0.5]
+      : [(left + right) / 2];
+  const bounds = new Map<Element, DOMRect[]>();
   for (const y of [top + 0.5, (top + bottom) / 2, bottom - 0.5]) {
-    const hit = deepElementFromPoint((left + right) / 2, y);
-    if (!hit || hit.scrollHeight <= bottom - top || !hit.childElementCount) continue;
-    // 가상 목록은 소수의 행을 절대 위치나 transform으로 배치한다. 일반 문서 전체를 재측정하지 않는다.
-    if (hit.childElementCount > 100) continue;
-    const first = getComputedStyle(hit.firstElementChild!);
-    if (first.position !== 'absolute' && first.transform === 'none') continue;
-    if (
-      ![...hit.children].some((row) => {
-        const r = row.getBoundingClientRect();
-        return r.top <= y && y < r.bottom;
-      })
-    )
-      return true;
+    for (const x of xs) {
+      const hit = deepElementFromPoint(x, y);
+      if (!hit?.firstElementChild) continue;
+      if (hit.scrollHeight <= bottom - top + 1 && hit.scrollWidth <= right - left + 1) continue;
+      const first = getComputedStyle(hit.firstElementChild);
+      if (first.position !== 'absolute' && first.transform === 'none') continue;
+      // 여러 표본점이 같은 바탕 위에 있어도 셀의 좌표는 한 번만 읽는다.
+      let cells = bounds.get(hit);
+      if (!cells) {
+        cells = Array.from(hit.children, (cell) => cell.getBoundingClientRect());
+        bounds.set(hit, cells);
+      }
+      if (!cells.some((r) => r.top <= y && y < r.bottom && r.left <= x && x < r.right)) return true;
+    }
   }
   return false;
 }
@@ -87,8 +93,10 @@ export async function waitForContent(
   const deadline = Math.min(limit, performance.now() + budget);
   // 로딩 표시가 생기기 전에도 스크롤 이벤트·비동기 목록 갱신이 실행될 시간을 둔다.
   if (moved) await delay(Math.min(450, deadline - performance.now()), signal);
-  while (moved && performance.now() < deadline && hasRowGap(root)) {
-    await delay(Math.min(75, deadline - performance.now()), signal);
+  // 표 끝의 실제 여백이 이미지 디코드 대기 시간까지 쓰지 않도록 한다.
+  const gapDeadline = deadline - Math.min(150, lazyWaitMs);
+  while (moved && performance.now() < gapDeadline && hasCellGap(root)) {
+    await delay(Math.min(75, gapDeadline - performance.now()), signal);
   }
   for (;;) {
     const { pending, images } = pendingContent(root);
