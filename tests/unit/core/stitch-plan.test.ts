@@ -67,6 +67,77 @@ describe('planStitch', () => {
 });
 
 describe('pieceRects', () => {
+  it('소수 배율의 스크롤 위치가 물리 픽셀 단위로 맞춰져도 원본을 늘리거나 줄이지 않는다', () => {
+    for (const dpr of [0.9, 1.25, 1.5, 1.75]) {
+      const target = { x: 7.5, y: 0, w: 419, h: 1536 };
+      const viewport = { w: 419, h: 145 };
+      const plan = planStitch({
+        ...base,
+        target,
+        viewport,
+        scrollHeight: target.h,
+        originY: 60.5,
+        dpr,
+      });
+      let next = 0;
+      for (const piece of plan.pieces) {
+        const scroll = Math.round(piece.scrollY * dpr);
+        const r = pieceRects(piece, scroll / dpr, target, dpr, plan.scale, 60.5);
+        const origin = Math.round(60.5 * dpr);
+        expect(r.sy).toBeGreaterThanOrEqual(origin);
+        expect(r.sy + r.sh).toBeLessThanOrEqual(Math.round((60.5 + viewport.h) * dpr));
+        expect(r.sy - origin + scroll).toBe(next);
+        expect([r.dy, r.dw, r.dh]).toEqual([next, plan.width, r.sh]);
+        expect(r.sw).toBe(plan.width);
+        next += r.sh;
+      }
+      expect(next).toBe(plan.height);
+    }
+  });
+
+  it('안쪽 요소의 첫 행과 스크롤 끝을 물리 픽셀에 맞춘다', () => {
+    const dpr = 1.25;
+    const target = { x: 0, y: 101, w: 400, h: 640 };
+    const plan = planStitch({ ...base, target, viewport: { w: 400, h: 144 }, originY: 181, dpr });
+    // 181 CSS px에서 시작하는 상자의 안쪽은 [226, 406). 요소가 시작하는 화면 좌표는 353px이다.
+    const first = plan.pieces[0]!;
+    expect(pieceRects(first, first.scrollY, target, dpr, 1, 181)).toMatchObject({
+      sy: 226,
+      sh: 180,
+    });
+    const full = { ...target, y: 0, h: 514 };
+    const tail = planStitch({
+      ...base,
+      target: full,
+      viewport: { w: 400, h: 145 },
+      scrollHeight: 514,
+      dpr,
+    });
+    const last = tail.pieces.at(-1)!;
+    const r = pieceRects(last, last.scrollY, full, dpr, 1);
+    expect(r.sy + r.sh).toBe(181);
+    expect(r.dy + r.dh).toBe(643);
+  });
+
+  it('소수 배율에서 캔버스를 축소해도 모든 조각이 출력 경계를 채운다', () => {
+    const target = { x: 122, y: 0, w: 419, h: 32170 };
+    const plan = planStitch({
+      ...base,
+      target,
+      viewport: { w: 419, h: 145 },
+      scrollHeight: target.h,
+      dpr: 1.25,
+    });
+    expect(plan.scale).toBeLessThan(1);
+    let next = 0;
+    for (const piece of plan.pieces) {
+      const rect = pieceRects(piece, piece.scrollY, target, 1.25, plan.scale);
+      expect([rect.dy, rect.dw]).toEqual([next, plan.width]);
+      next += rect.dh;
+    }
+    expect(next).toBe(plan.height);
+  });
+
   it('이웃 조각의 대상 사각형이 소수 배율에서도 이어진다', () => {
     const dpr = 1.25;
     const target = { x: 10, y: 0, w: 500 };

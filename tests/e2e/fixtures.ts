@@ -29,6 +29,8 @@ declare const chrome: typeof browser;
 type Options = {
   /** Chromium 실행 시 기기 배율. --force-device-scale-factor */
   scaleFactor: number;
+  /** 스크롤바가 레이아웃에서 실제 공간을 차지하는 환경을 확인한다. */
+  nativeScrollbars: boolean;
   /** 브라우저 창 크기 */
   windowSize: [number, number];
   /** 브라우저 UI 언어(--lang). chrome.i18n이 이 값을 따른다 */
@@ -56,14 +58,16 @@ type Fixtures = {
 /** 빌드된 확장을 로드한 Chromium 컨텍스트와 서비스 워커를 제공한다. */
 export const test = base.extend<Fixtures & Options>({
   scaleFactor: [1, { option: true }],
+  nativeScrollbars: [false, { option: true }],
   windowSize: [[1000, 800], { option: true }],
   lang: ['ko', { option: true }],
   build: ['e2e', { option: true }],
-  context: async ({ scaleFactor, windowSize, lang, build }, use) => {
+  context: async ({ scaleFactor, nativeScrollbars, windowSize, lang, build }, use) => {
     const production = build === 'production';
     const extension = production ? productionPath : extensionPath;
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium',
+      ignoreDefaultArgs: nativeScrollbars ? ['--hide-scrollbars'] : [],
       viewport: null,
       // UI 언어: Windows·macOS는 --lang, Linux는 LANGUAGE 환경 변수를 따른다
       env: {
