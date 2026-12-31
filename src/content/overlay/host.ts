@@ -17,8 +17,11 @@ export interface Overlay {
   dispose(): void;
 }
 
-export function createOverlay(className: string): Overlay {
-  document.querySelector(HOST_TAG)?.remove();
+export function createOverlay(
+  className: string,
+  parent: Element = document.documentElement,
+): Overlay {
+  document.querySelector(`${HOST_TAG}[data-clipt]`)?.remove();
   const host = document.createElement(HOST_TAG);
   host.setAttribute('data-clipt', '');
   // 페이지 스타일이 host 자체에 영향을 주지 않도록 인라인으로 고정한다
@@ -31,7 +34,18 @@ export function createOverlay(className: string): Overlay {
   const layer = document.createElement('div');
   layer.className = `layer ${className}`;
   root.append(style, layer);
-  document.documentElement.append(host);
+  parent.append(host);
+  if (className === 'picker') {
+    // html에 transform이 있으면 fixed도 문서와 함께 스크롤된다. 수동 팝오버는 뷰포트에 고정되고
+    // 페이지의 팝오버보다 앞에 놓인다. Esc와 종료는 계속 선택기가 맡는다.
+    host.popover = 'manual';
+    try {
+      host.showPopover();
+    } catch {
+      // 팝오버를 열 수 없는 문서에서는 기존 고정 레이어를 사용한다.
+    }
+    if (!host.matches(':popover-open')) host.removeAttribute('popover');
+  }
 
   return {
     host,
