@@ -65,7 +65,7 @@ header{display:flex;align-items:center;gap:32px;padding:18px 56px;background:#ff
 .logo{font-weight:800;font-size:20px;color:#3b3fd8}nav{display:flex;gap:24px;color:#5b6478;font-size:15px}
 main{max-width:1168px;margin:0 auto;padding:40px 56px}
 .kicker{color:#3b3fd8;font-weight:700;font-size:14px;letter-spacing:.04em}h1{margin:6px 0 10px;font-size:40px;line-height:1.2}
-.lead{color:#5b6478;font-size:18px;max-width:640px;margin:0 0 32px}
+.lead{color:#5b6478;font-size:18px;max-width:640px;margin:0 0 32px;word-break:keep-all;text-wrap:balance}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
 .card{background:#fff;border-radius:16px;box-shadow:0 1px 3px rgba(20,30,60,.08);overflow:hidden}
 .thumb{height:120px}.card:nth-child(1) .thumb{background:linear-gradient(135deg,#ff9a6b,#ff5f8f)}
