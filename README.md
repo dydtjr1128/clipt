@@ -119,6 +119,8 @@
 
 ## 개발
 
+CI와 같은 Node.js 22 최신 패치 버전을 권장한다. Playwright를 업데이트했다면 `node node_modules/@playwright/test/cli.js install chromium`으로 테스트 브라우저도 갱신한다.
+
 ```bash
 npm install
 npm run dev

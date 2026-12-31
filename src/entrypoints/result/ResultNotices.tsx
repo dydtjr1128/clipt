@@ -44,12 +44,12 @@ export function ResultNotices({ meta }: { meta: ResultMeta }) {
   const notices = noticesOf(meta);
   if (notices.length === 0) return null;
   return (
-    <aside class="banner banner-warn" role="status" data-banner="notices">
+    <div class="banner banner-warn" role="status" data-banner="notices">
       <ul class="banner-list">
         {notices.map((notice) => (
           <li key={notice}>{notice}</li>
         ))}
       </ul>
-    </aside>
+    </div>
   );
 }

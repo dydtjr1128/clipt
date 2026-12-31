@@ -48,7 +48,7 @@ jobs:
       tag: ${{ steps.check.outputs.tag }}
       sha: ${{ github.event.workflow_run.head_sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 2
@@ -105,12 +105,12 @@ jobs:
       # 자동 릴리스에서 만들 태그. release-assets.mjs가 버전·main 소속을 확인한다
       RELEASE_TAG: ${{ needs.detect.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.detect.outputs.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -127,7 +127,7 @@ jobs:
       # 아티팩트는 계정 저장 공간을 쓴다. 게시하는 실행(태그 푸시·자동 릴리스)만 publish 잡에 넘기고,
       # 게시 뒤에는 Release가 파일을 보관하므로 하루만 둔다. PR·수동 실행은 패키징 검사만 한다
       - if: github.event_name == 'workflow_run' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-package
           path: .output/release/
@@ -147,10 +147,10 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SHA: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: CI 결과 확인(실행 중이면 대기)
@@ -179,7 +179,7 @@ jobs:
       RELEASE_VERSION: ${{ needs.package.outputs.version }}
       RELEASE_SHA: ${{ needs.detect.outputs.sha }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-package
           path: release

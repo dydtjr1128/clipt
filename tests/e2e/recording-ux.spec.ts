@@ -214,6 +214,7 @@ test('비정상 종료로 남은 녹화를 결과 페이지에서 복구한다',
 
   const page = await openExtensionPage('result.html');
   const banner = page.locator('[data-banner="recovery"]');
+  await expect(banner).toHaveRole('alert');
   await expect(banner).toBeVisible();
   await banner.getByRole('button').first().click();
   await expect(page).toHaveURL(/result\.html\?id=/);

@@ -67,6 +67,30 @@ test('정보·제목을 보여 주고 규칙에 맞는 파일명으로 다운로
   await expect.poll(async () => (await downloads())[2]?.filename).toBe('my_shot.jpg');
 });
 
+test('복사·저장 실패는 경고로 알리고 다시 저장하면 경고를 지운다', async ({
+  context,
+  openControlWindow,
+}) => {
+  const { result } = await captureVisible(context, openControlWindow);
+  await result.evaluate(() => {
+    navigator.clipboard.write = () => Promise.reject(new Error('clipboard unavailable'));
+    const download = chrome.downloads.download;
+    chrome.downloads.download = (() => {
+      chrome.downloads.download = download;
+      return Promise.reject(new Error('download unavailable'));
+    }) as typeof download;
+  });
+  const alert = result.getByRole('alert');
+  await result.locator('[data-action="copy"]').click();
+  await expect(alert).toContainText('복사하지 못했어요');
+  const download = result.locator('[data-action="download"]');
+  await download.click();
+  await expect(alert).toHaveText('다운로드하지 못했어요.');
+  await download.click();
+  await expect(download).toContainText('저장됨');
+  await expect(alert).toHaveCount(0);
+});
+
 test('JPEG 결과도 PNG로 바꿔 클립보드에 복사한다', async ({ context, openControlWindow }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: SITE });
   const { site, result } = await captureVisible(context, openControlWindow, {
