@@ -1,4 +1,4 @@
-import { restore, scrollToY } from '@/content/page';
+import { restore, scrollToPiece } from '@/content/page';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -14,7 +14,15 @@ it.each(['hidden', 'restore'])('프레임이 멈춰도 렌더 대기를 중단�
   vi.stubGlobal('requestAnimationFrame', () => 1);
   vi.stubGlobal('cancelAnimationFrame', cancel);
 
-  const pending = scrollToY({ y: 100, top: 100, height: 200, lazyWaitMs: 300 });
+  const pending = scrollToPiece({
+    x: 0,
+    left: 0,
+    width: 300,
+    y: 100,
+    top: 100,
+    height: 200,
+    lazyWaitMs: 300,
+  });
   if (reason === 'hidden') {
     page.hidden = true;
     page.dispatchEvent(new Event('visibilitychange'));

@@ -23,7 +23,7 @@ CI(`.github/workflows/ci.yml`)는 PR과 main 푸시마다 정적 검사·단위 
 
 | 모듈 | 확인하는 것 |
 | --- | --- |
-| `core/stitch-plan` | 조각 합 = 대상 높이, 겹침 없음, 최대 스크롤에서 남은 부분만, 캔버스 한계 축소, 소수 DPR 이음새 |
+| `core/stitch-plan` | 가로·세로 조각이 전체 영역을 한 번씩 덮는지, 마지막 행·열에서 남은 부분만 자르는지, 캔버스 한계 축소, 소수 DPR 이음새 |
 | `core/region`, `core/crop` | 드래그·핸들·경계 제한, 뷰포트 비율 크롭, 짝수 정렬, 화면 비율 변화, 최소 출력 크기 여백 |
 | `core/element-path` | 경로 생성, 깊이 왕복, 형제 이동, 표시 이름 |
 | `core/job`, `background/jobs` | 단계 전이, 동시 시작 방지, 서비스 워커 재기동 복원, 제한 페이지 거부 |
@@ -39,6 +39,7 @@ CI(`.github/workflows/ci.yml`)는 PR과 main 푸시마다 정적 검사·단위 
 - 테스트 사이트는 네트워크 없이 `context.route`로 응답한다(`site.ts`): 색 띠로 된 긴 페이지, 고정 헤더, 지연 로딩 이미지, 위치가 정해진 블록·링크·Shadow DOM·스크롤 영역, 안쪽 영역이 스크롤되는 앱형 레이아웃(`/app`: 머리글형, body 스크롤, 왼쪽 메뉴형(가운데 부유 패널 옵션), 고정 앱 틀 + Shadow DOM, Shadow DOM 고정 틀 + slot, 왼쪽 고정 메뉴 + 문서 스크롤, 머리글·스크롤 목록·바닥글의 짧은 일반 문서와 모달로 스크롤을 잠근 상태, sticky 머리·스크롤 스냅 옵션). 결과는 **픽셀 색**으로 검증한다(`result.ts`, `rec.ts`).
 - 확장은 E2E 전용 빌드(`npm run build:e2e`)를 쓴다. Playwright는 툴바 클릭·단축키로 activeTab을 줄 수 없어 `<all_urls>`와 고정 `key`를 더하고, `--allowlisted-extension-id`로 탭 캡처를 허용한다. 배포 빌드 manifest에 이것들이 없다는 것도 E2E가 확인한다.
 - 배포 빌드 검증(`toolbar.spec.ts`, `build: 'production'`): host 권한·고정 key·allowlist 없는 배포 빌드를 `--enable-unsafe-extension-debugging`으로 띄우고 CDP `Extensions.triggerAction`으로 실제 툴바 아이콘을 눌러 activeTab을 받는다. 툴바 팝업은 Playwright Page로 잡히지 않아 CDP 세션으로 조작한다(`toolbar.ts`). 보이는 화면·영역·요소 캡처, 탭 녹화 시작·중지, `chrome://extensions` 안내를 확인한다.
+- `table-capture.spec.ts`는 가로·세로로 스크롤되는 표의 셀마다 다른 색을 채우고 결과 이미지 전체를 비교한다. 위·아래 고정 행과 좌·우 고정 열의 교차점, 가로로만 긴 표, 중첩된 상자, RTL, slot, 나중에 그리는 열, 문서와 앱의 전체 페이지 캡처를 다룬다. 완료·취소·실패 후 스크롤 위치와 인라인 스타일도 확인한다.
 - `scroll-render.spec.ts`는 일부 행만 늦게 그리는 목록, 창보다 큰 목록, 중첩된 스크롤 영역, 문서 스냅, 고정 높이 body, 열린 Shadow DOM의 지연 이미지를 다룬다. 결과 이미지의 행 경계와 원래 스크롤 위치·스타일을 확인한다. 125%에서 테두리·행 색과 한 화면 요소의 크기, 150%에서 좌우 스크롤바를 제외한 본문 너비도 검사한다.
 - `capture-tab.spec.ts`는 배포 빌드에서 두 탭 모두 툴바 클릭으로 권한을 받은 뒤 캡처 도중 탭을 전환한다. 결과 미생성과 원래 페이지 복원을 확인한다. Playwright가 포커스를 에뮬레이션할 수 있으므로 화면 갱신이 멈춘 경우는 `scroll-interrupt.test.ts`에서 따로 검사한다.
 - `scaleFactor`(DPR), `nativeScrollbars`(Chromium의 스크롤바 숨김 해제), `windowSize`, `lang`을 지정할 수 있다. 조작용 확장 페이지는 `openControlWindow`로 별도 창에 띄워 대상 탭을 활성 상태로 둔다.
