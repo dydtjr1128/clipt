@@ -90,6 +90,7 @@ async function drawPieces(
           viewport: { w: area.box.w, h: area.box.h },
           scrollHeight: area.scrollHeight,
           currentScrollY: area.scrollTop,
+          originY: area.box.y,
           dpr: page.dpr,
         }
       : {

@@ -1,5 +1,4 @@
-import { deepElementFromPoint, eachElement, layoutParent, visibleRectOf } from './dom-tree';
-import { boxOf } from './scroll-area';
+import { boxOf, deepElementFromPoint, eachElement, layoutParent, visibleRectOf } from './dom-tree';
 
 function delay(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {

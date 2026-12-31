@@ -30,6 +30,110 @@ async function openSite(context: BrowserContext) {
   return site;
 }
 
+test.describe('기기 배율 125%', () => {
+  test.use({ scaleFactor: 1.25 });
+
+  for (const css of ['top:180px;height:145px', 'top:182px;height:147px;box-sizing:border-box']) {
+    test(`목록을 이을 때 테두리와 행 경계의 색이 섞이지 않는다 (${css})`, async ({
+      context,
+      openControlWindow,
+    }) => {
+      const site = await openSite(context);
+      const width = await site.evaluate((outerStyle) => {
+        document.body.innerHTML = `<div id="outer" style="position:absolute;left:116px;width:450px;overflow:auto;border:2px solid black;${outerStyle}">
+        <div id="scroll" style="width:420px;height:220px;overflow:auto;border:3px solid yellow"></div>
+      </div>`;
+        const scroll = document.getElementById('scroll')!;
+        for (let i = 0; i < 16; i++) {
+          const row = document.createElement('div');
+          row.style.cssText = `height:32px;pointer-events:none;background:rgb(${i % 2 ? 230 : 20},90,150)`;
+          scroll.append(row);
+        }
+        scroll.scrollTop = 160;
+        return scroll.clientWidth;
+      }, css);
+      const { result, info } = await captureElement(site, openControlWindow, {
+        x: 200,
+        y: 220,
+        label: 'div#scroll',
+      });
+      expect([info.width, info.height]).toEqual([Math.round(width * 1.25), 640]);
+      const pixels = await samplePixels(
+        result,
+        Array.from({ length: 640 }, (_, y) => [180, y]),
+      );
+      pixels.forEach((color, y) =>
+        expectColor(color, [Math.floor(y / 40) % 2 ? 230 : 20, 90, 150], 1),
+      );
+      expect(await site.locator('#scroll').evaluate((el) => el.scrollTop)).toBe(160);
+      expect(await site.locator('#outer').evaluate((el) => el.scrollTop)).toBe(0);
+    });
+  }
+
+  test('화면 안에 들어오는 요소의 오른쪽과 아래에 배경색이 들어오지 않는다', async ({
+    context,
+    openControlWindow,
+  }) => {
+    const site = await openSite(context);
+    await site.evaluate(() => {
+      document.body.innerHTML =
+        '<div id="card" style="position:absolute;left:122px;top:122px;width:419px;height:151px;background:#00c000"></div>';
+    });
+    const { result, info } = await captureElement(site, openControlWindow, {
+      x: 200,
+      y: 160,
+      label: 'div#card',
+    });
+    // 물리 픽셀 범위는 x=[153, 676), y=[153, 341).
+    expect([info.width, info.height]).toEqual([523, 188]);
+    for (const color of await samplePixels(result, [
+      [0, 0],
+      [522, 187],
+    ])) {
+      expectColor(color, [0, 192, 0], 1);
+    }
+  });
+});
+
+test.describe('기기 배율 150%와 스크롤바', () => {
+  test.use({ scaleFactor: 1.5, nativeScrollbars: true });
+
+  for (const dir of ['ltr', 'rtl']) {
+    test(`스크롤바를 제외한 첫 열과 마지막 열이 본문과 일치한다 (${dir})`, async ({
+      context,
+      openControlWindow,
+    }) => {
+      const site = await openSite(context);
+      const width = await site.evaluate((direction) => {
+        const sizing = direction === 'rtl' ? 'box-sizing:border-box;width:419px' : 'width:420px';
+        document.body.innerHTML = `<div id="scroll" dir="${direction}" style="position:absolute;left:118px;top:100px;height:220px;overflow:auto;border:3px solid yellow;${sizing}">
+          <div id="content" style="height:320px;pointer-events:none;background:#00c000"></div>
+        </div>`;
+        const content = document.getElementById('content')!;
+        return new Promise<number>((resolve) => {
+          const observer = new ResizeObserver(([entry]) => {
+            observer.disconnect();
+            resolve(entry!.devicePixelContentBoxSize[0]!.inlineSize);
+          });
+          observer.observe(content);
+        });
+      }, dir);
+      const { result, info } = await captureElement(site, openControlWindow, {
+        x: 200,
+        y: 150,
+        label: 'div#scroll',
+      });
+      expect([info.width, info.height]).toEqual([width, 480]);
+      for (const color of await samplePixels(result, [
+        [0, 10],
+        [width - 1, 479],
+      ])) {
+        expectColor(color, [0, 192, 0], 1);
+      }
+    });
+  }
+});
+
 for (const parent of [true, false]) {
   test(`행을 늦게 교체하는 ${parent ? '스크롤 상자' : '목록 본문'} 선택 시 첫 행부터 끝까지 담긴다`, async ({
     context,
