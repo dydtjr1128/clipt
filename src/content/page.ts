@@ -11,15 +11,9 @@ import type {
   ScrollRequest,
 } from '@/core/page';
 import { CliptError } from '@/core/errors';
-import { eachElement, encloses, visibleRectOf } from './dom-tree';
-import {
-  boxOf,
-  innerScrollers,
-  mainScrollArea,
-  outerScrollers,
-  viewportHeight,
-  type Box,
-} from './scroll-area';
+import { deviceEdge } from '@/core/stitch-plan';
+import { boxOf, eachElement, encloses, visibleRectOf } from './dom-tree';
+import { innerScrollers, mainScrollArea, outerScrollers, viewportHeight } from './scroll-area';
 import { waitForContent } from './render-wait';
 
 export type { PageProbe };
@@ -133,10 +127,10 @@ function ensureScrollbarStyle(): void {
  * area면 문서 대신 그 스크롤 영역(main: 가장 큰 안쪽 영역, target: 선택한 요소를 가린 영역)을
  * 스크롤하도록 준비하고 상태를 돌려준다. 조각을 드러낼 수 없으면 null(문서를 스크롤한다)
  */
-export function prepare(options: {
+export async function prepare(options: {
   hideScrollbar: boolean;
   area?: 'main' | 'target';
-}): AreaCapture | null {
+}): Promise<AreaCapture | null> {
   if (!savedScroll) savedScroll = { x: scrollX, y: scrollY };
   const html = document.documentElement;
   if (!savedScrollBehavior) {
@@ -167,10 +161,11 @@ function prepareScroller(el: HTMLElement): void {
   el.style.setProperty('scroll-snap-type', 'none', 'important');
   // 자리를 차지하는 스크롤바는 숨기면 내용 너비가 바뀌므로 둔다.
   const width = el.clientWidth;
+  const height = el.clientHeight;
   ensureScrollbarStyle();
   if (!el.hasAttribute(SCROLLBAR_ATTR)) {
     el.setAttribute(SCROLLBAR_ATTR, '');
-    if (el.clientWidth === width) saved.scrollbar = true;
+    if (el.clientWidth === width && el.clientHeight === height) saved.scrollbar = true;
     else el.removeAttribute(SCROLLBAR_ATTR);
   }
 }
@@ -188,29 +183,57 @@ function restoreScrollers(): void {
 
 /** 영역 안쪽의 offset부터 한 조각이 보이도록 바깥 영역과 창을 각각 필요한 만큼만 움직인다. */
 function revealSlice(area: HTMLElement, offset: number): boolean {
+  const dpr = devicePixelRatio;
+  const height = Math.floor(Math.fround(sliceHeight * dpr));
   for (let i = 1; i <= savedScrollers.length; i++) {
     const outer = savedScrollers[i]?.el;
     const view = outer ? boxOf(outer) : { y: 0, h: viewportHeight() };
-    const top = boxOf(area).y + offset - view.y;
-    const shift = top < 0 ? top : Math.max(0, top + sliceHeight - view.h);
-    if (Math.abs(shift) < 0.5) continue;
-    (outer ?? window).scrollBy({ top: shift, behavior: 'instant' });
+    const start = deviceEdge(view.y, dpr);
+    const end = deviceEdge(view.y + view.h, dpr);
+    const top = deviceEdge(boxOf(area).y + offset, dpr);
+    const shift = top < start ? top - start : Math.max(0, top + height - end);
+    if (!shift) continue;
+    (outer ?? window).scrollBy({ top: shift / dpr, behavior: 'instant' });
     outerMoved = true;
-    const after = boxOf(area).y + offset - view.y;
-    if (after < -1 || after + sliceHeight > view.h + 1) return false;
+    const after = deviceEdge(boxOf(area).y + offset, dpr);
+    if (after < start - 1 || after + height > end + 1) return false;
   }
   return true;
 }
 
-function prepareArea(area: HTMLElement | null, target: Element | null): AreaCapture | null {
+/** 자리를 차지하는 스크롤바가 있을 때만 본문 크기를 한 번 잰다. */
+async function measureScrollers(signal: AbortSignal) {
+  const sizes = new Map<Element, DOMRectReadOnly>();
+  const observer = new ResizeObserver((entries) => {
+    for (const entry of entries) sizes.set(entry.target, entry.contentRect);
+  });
+  try {
+    for (const { el, scrollbar } of savedScrollers) if (!scrollbar) observer.observe(el);
+    await settleFrames(signal);
+    return sizes;
+  } finally {
+    observer.disconnect();
+  }
+}
+
+async function prepareArea(
+  area: HTMLElement | null,
+  target: Element | null,
+): Promise<AreaCapture | null> {
   if (!area?.isConnected) return null;
   const parents = outerScrollers(area);
   if (!parents) return null;
   const before = { left: scrollX, top: scrollY };
   for (const el of [area, ...parents]) prepareScroller(el);
-  sliceHeight = Math.min(viewportHeight(), ...savedScrollers.map(({ el }) => el.clientHeight));
+  const sizes = savedScrollers.some(({ scrollbar }) => !scrollbar)
+    ? await whileVisible(measureScrollers)
+    : undefined;
+  sliceHeight = Math.min(
+    viewportHeight(),
+    ...savedScrollers.map(({ el }) => boxOf(el, sizes?.get(el)).h),
+  );
   // 고정된 틀 등에서 윗부분만 보이면 기존의 일부 캡처로 돌아간다. 안쪽 목록의 크기는 바꾸지 않는다.
-  const end = area.clientHeight - sliceHeight;
+  const end = boxOf(area, sizes?.get(area)).h - sliceHeight;
   if (sliceHeight < 1 || (end > 0 && !revealSlice(area, end)) || !revealSlice(area, 0)) {
     restoreScrollers();
     window.scrollTo({ ...before, behavior: 'instant' });
@@ -218,12 +241,12 @@ function prepareArea(area: HTMLElement | null, target: Element | null): AreaCapt
   }
   captureArea = area;
   captureTarget = target ?? area;
-  const box = boxOf(area);
+  const box = boxOf(area, sizes?.get(area));
   return {
     box: { ...box, h: sliceHeight },
     scrollTop: area.scrollTop,
     scrollHeight: area.scrollHeight,
-    target: areaTargetOf(target, area, box),
+    target: areaTargetOf(target, area, box, sizes),
   };
 }
 
@@ -231,22 +254,27 @@ function prepareArea(area: HTMLElement | null, target: Element | null): AreaCapt
  * 영역 내용 기준 캡처 범위. 영역 자신(전체 페이지, 스크롤 영역을 고른 요소 캡처)이면 내용 전체,
  * 영역 안의 요소면 그 요소. 가로는 스크롤하지 않으므로 보이는 만큼만 담는다
  */
-function areaTargetOf(target: Element | null, area: HTMLElement, box: Box): AreaCapture['target'] {
+function areaTargetOf(
+  target: Element | null,
+  area: HTMLElement,
+  box: ScrollArea['box'],
+  sizes?: ReadonlyMap<Element, DOMRectReadOnly>,
+): AreaCapture['target'] {
   if (!target || target === area) {
-    const visible = visibleRectOf(area).rect;
+    const visible = visibleRectOf(area, sizes).rect;
     const left = Math.max(0, visible.left, box.x);
     const right = Math.min(innerWidth, visible.right, box.x + box.w);
-    return { x: left, y: 0, w: Math.max(1, Math.round(right - left)), h: area.scrollHeight };
+    return { x: left, y: 0, w: Math.max(1, right - left), h: area.scrollHeight };
   }
-  const visible = visibleRectOf(target).rect;
+  const visible = visibleRectOf(target, sizes).rect;
   const left = Math.max(0, visible.left);
   const right = Math.min(innerWidth, visible.right);
   const r = target.getBoundingClientRect();
   return {
     x: left,
     y: r.top - box.y + area.scrollTop,
-    w: Math.max(1, Math.round(right - left)),
-    h: Math.max(1, Math.round(r.height)),
+    w: Math.max(1, right - left),
+    h: Math.max(1, r.height),
   };
 }
 
@@ -309,7 +337,7 @@ function sliceVisible(area: HTMLElement | null, y: number, height: number): bool
 }
 
 /** 숨겨진 탭의 requestAnimationFrame은 멈출 수 있다. 복원 후 이전 조각의 재시도도 막는다. */
-export async function scrollToY(request: ScrollRequest): Promise<ScrollPosition> {
+async function whileVisible<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   const onVisibility = () => {
     if (document.hidden) controller.abort(new CliptError('CAPTURE_FAILED', 'capture tab hidden'));
@@ -318,11 +346,15 @@ export async function scrollToY(request: ScrollRequest): Promise<ScrollPosition>
   document.addEventListener('visibilitychange', onVisibility, true);
   try {
     onVisibility();
-    return await renderSlice(request, controller.signal);
+    return await run(controller.signal);
   } finally {
     document.removeEventListener('visibilitychange', onVisibility, true);
     if (pendingRender === controller) pendingRender = null;
   }
+}
+
+export function scrollToY(request: ScrollRequest): Promise<ScrollPosition> {
+  return whileVisible((signal) => renderSlice(request, signal));
 }
 
 /** 렌더 대기 중 위치가 달라지면 한 번 더 맞춘다. 잘못된 조각을 이어 붙이지 않는다. */

@@ -78,8 +78,8 @@ export function targetOf(element: Element, forRecording: boolean): RegionTarget 
   return {
     x: left,
     y: top,
-    w: Math.max(1, Math.round(right - left)),
-    h: Math.max(1, Math.round(bottom - top)),
+    w: Math.max(1, forRecording ? Math.round(right - left) : right - left),
+    h: Math.max(1, forRecording ? Math.round(bottom - top) : bottom - top),
   };
 }
 

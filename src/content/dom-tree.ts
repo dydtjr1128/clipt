@@ -1,4 +1,5 @@
 import { describe, type TreeAdapter } from '@/core/element-path';
+import { deviceEdge } from '@/core/stitch-plan';
 import { HOST_TAG } from './overlay/host';
 
 /**
@@ -117,11 +118,44 @@ export function sizeOf(r: DOMRect): string {
   return `${Math.round(r.width)}×${Math.round(r.height)}`;
 }
 
+/** client 계열은 정수 CSS px이다. 테두리의 소수 부분을 살리되 스크롤바가 차지한 공간은 제외한다. */
+export function boxOf(el: Element, content?: DOMRectReadOnly) {
+  const rect = el.getBoundingClientRect();
+  const style = getComputedStyle(el);
+  const left = parseFloat(style.borderLeftWidth);
+  const top = parseFloat(style.borderTopWidth);
+  let width = rect.width - left - parseFloat(style.borderRightWidth);
+  let height = rect.height - top - parseFloat(style.borderBottomWidth);
+  let inset = left;
+  if (content) {
+    // ResizeObserver의 contentRect는 패딩을 제외한다. 스크롤바만 물리 픽셀 단위로 뺀다.
+    const gapX =
+      width - content.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const gapY =
+      height - content.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    const gutter = deviceEdge(gapX, devicePixelRatio) / devicePixelRatio;
+    width -= gutter;
+    height -= deviceEdge(gapY, devicePixelRatio) / devicePixelRatio;
+    if (el.clientLeft > Math.round(left)) {
+      inset += style.scrollbarGutter.includes('both-edges') ? gutter / 2 : gutter;
+    }
+  }
+  return {
+    x: rect.left + (Math.round(inset) === el.clientLeft ? inset : el.clientLeft),
+    y: rect.top + (Math.round(top) === el.clientTop ? top : el.clientTop),
+    w: Math.round(width) === el.clientWidth ? width : el.clientWidth,
+    h: Math.round(height) === el.clientHeight ? height : el.clientHeight,
+  };
+}
+
 /**
  * 요소에서 실제로 보이는 사각형(뷰포트 CSS px). overflow로 잘라내는 조상(스스로 스크롤되는 body 포함)과
  * 겹친 부분만 남긴다. 문서 자체 스크롤은 스티칭으로 담으므로 여기서는 자르지 않는다.
  */
-export function visibleRectOf(el: Element): { rect: DOMRect; clipped: boolean } {
+export function visibleRectOf(
+  el: Element,
+  sizes?: ReadonlyMap<Element, DOMRectReadOnly>,
+): { rect: DOMRect; clipped: boolean } {
   const r = el.getBoundingClientRect();
   let left = r.left;
   let top = r.top;
@@ -138,17 +172,15 @@ export function visibleRectOf(el: Element): { rect: DOMRect; clipped: boolean } 
     const clipsX = overflow.x !== 'visible';
     const clipsY = overflow.y !== 'visible';
     if (!clipsX && !clipsY) continue;
-    const c = node.getBoundingClientRect();
     // 테두리 안쪽(스크롤바 제외) 영역으로 자른다
-    const innerLeft = c.left + node.clientLeft;
-    const innerTop = c.top + node.clientTop;
+    const box = boxOf(node, sizes?.get(node));
     if (clipsX) {
-      left = Math.max(left, innerLeft);
-      right = Math.min(right, innerLeft + node.clientWidth);
+      left = Math.max(left, box.x);
+      right = Math.min(right, box.x + box.w);
     }
     if (clipsY) {
-      top = Math.max(top, innerTop);
-      bottom = Math.min(bottom, innerTop + node.clientHeight);
+      top = Math.max(top, box.y);
+      bottom = Math.min(bottom, box.y + box.h);
     }
   }
   const width = Math.max(0, right - left);
