@@ -83,6 +83,7 @@ export async function onSelectionDone(
     );
     // 영역을 쓸 수 없어 보이는 부분만 찍었으면 잘렸다고 알린다
     const all = [...(warnings ?? []), ...(byArea && !image.scrolledArea ? ['clipped'] : [])];
+    if (image.timedOut) all.push('load-timeout');
     const merged = all.filter((w, i) => all.indexOf(w) === i);
     await finishCapture(job, tab, image, settings, {
       page,

@@ -507,6 +507,10 @@
     "message": "가려진 부분은 빼고 보이는 부분만 담았어요.",
     "description": "잘림 안내"
   },
+  "noticeLoadTimeout": {
+    "message": "일부 내용이 로드되기 전에 캡처했어요. 로딩이 끝나면 다시 시도해 주세요.",
+    "description": "캡처 중 로딩 대기 시간 초과 안내"
+  },
   "noticeRecorderError": {
     "message": "녹화 중 오류가 나서 그때까지 저장했어요.",
     "description": "인코더 오류 안내"

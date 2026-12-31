@@ -16,6 +16,7 @@ const WARNING_MESSAGE: Record<string, MessageKey> = {
   'internal-scroll': 'noticeInternalScroll',
   'scroll-area': 'noticeScrollArea',
   clipped: 'noticeClipped',
+  'load-timeout': 'noticeLoadTimeout',
   recovered: 'noticeRecovered',
   'recorder-error': 'noticeRecorderError',
   'storage-failed': 'noticeStorageFailed',

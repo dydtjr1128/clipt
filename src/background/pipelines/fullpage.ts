@@ -41,9 +41,11 @@ export async function runFullPageCapture(job: Job): Promise<void> {
     : page.innerScroller
       ? 'internal-scroll'
       : null;
+  const warnings = warning ? [warning] : [];
+  if (image.timedOut) warnings.push('load-timeout');
   await finishCapture(job, tab, image, settings, {
     page,
     ...(image.scale < 1 ? { scaled: image.scale } : {}),
-    ...(warning ? { warnings: [warning] } : {}),
+    ...(warnings.length ? { warnings } : {}),
   });
 }

@@ -24,7 +24,7 @@ export default defineContentScript({
       'page:probe': () => probeFullPage(),
       'page:prepare': (options) => prepare(options),
       'page:hideFixed': (options) => hideFixed(options?.keepDescendants ?? true),
-      'page:scrollTo': ({ y, lazyWaitMs }) => scrollToY(y, lazyWaitMs),
+      'page:scrollTo': scrollToY,
       'page:restore': () => {
         restore();
         return null;

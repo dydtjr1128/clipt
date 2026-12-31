@@ -24,3 +24,19 @@ export interface ScrollArea {
 export interface AreaCapture extends ScrollArea {
   target: { x: number; y: number; w: number; h: number };
 }
+
+/** 요청하는 스크롤 위치와 실제로 담아야 할 내용 범위. 마지막 조각의 top은 y와 다를 수 있다. */
+export interface ScrollRequest {
+  y: number;
+  top: number;
+  height: number;
+  lazyWaitMs: number;
+}
+
+/** 스크롤과 렌더 대기 뒤 실제로 보이는 조각의 좌표 (CSS px). */
+export interface ScrollPosition {
+  scrollY: number;
+  /** 스크롤 영역 안쪽 상자의 화면 y. 문서이면 0 */
+  originY: number;
+  timedOut: boolean;
+}
