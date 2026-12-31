@@ -154,7 +154,7 @@ export function SelectionPanel(props: PanelProps) {
             {info.size}
           </span>
         </div>
-        {meta && <div class="info-meta">{meta}</div>}
+        <div class="info-meta">{meta}</div>
       </div>
 
       {forRecording && (

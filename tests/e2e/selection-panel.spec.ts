@@ -172,6 +172,23 @@ test('범위를 바꿔도 패널은 처음 자리에 머문다', async ({ contex
   expect(Math.round(after.y)).toBe(Math.round(opened.y));
 });
 
+test('선택한 요소의 id·class 유무가 바뀌어도 슬라이더 위치가 유지된다', async ({
+  context,
+  openControlWindow,
+}) => {
+  const { site } = await lockOn(context, openControlWindow, '#card p:first-child', (page) =>
+    page.locator('#p1').evaluate((node) => node.removeAttribute('id')),
+  );
+  const slider = site.locator('clipt-overlay .slider');
+  const before = await slider.boundingBox();
+  await site.keyboard.press('ArrowUp');
+  await expect(site.locator('clipt-overlay .info-tag')).toHaveText('div#card.card');
+  expect(await slider.boundingBox()).toEqual(before);
+  await site.keyboard.press('ArrowDown');
+  await expect(site.locator('clipt-overlay .info-tag')).toHaveText('p');
+  expect(await slider.boundingBox()).toEqual(before);
+});
+
 test('Enter로 선택한 요소만 캡처하고 오버레이는 결과에 없다', async ({
   context,
   openControlWindow,
