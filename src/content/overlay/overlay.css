@@ -551,6 +551,8 @@ kbd {
 
 .info-meta {
   overflow: hidden;
+  /* id·class가 없는 요소와 오갈 때도 패널 높이와 슬라이더 위치를 유지한다 */
+  min-height: 1lh;
   margin-top: 2px;
   color: var(--c-fg-2);
   font-family: var(--font-mono);
