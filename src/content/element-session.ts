@@ -1,6 +1,6 @@
 import { h, render } from 'preact';
 import { current, moveSibling, selectionOf, withDepth, type Selection } from '@/core/element-path';
-import { domTree, labelOf, sizeOf, visibleRectOf } from './dom-tree';
+import { domTree, labelOf, selectionRect, sizeOf, visibleRectOf } from './dom-tree';
 import { startElementPicker } from './element-picker';
 import { scrollAreaOf } from './scroll-area';
 import { el } from './overlay/host';
@@ -68,8 +68,9 @@ function clampPosition(
  * 가로는 화면 안으로 자른다(스티칭은 세로만). 스크롤 영역에 가린 요소를 펼쳐 담을 때는
  * 캡처 직전 page:prepare가 영역 내용 기준으로 다시 잰다.
  */
-export function targetOf(element: Element): RegionTarget {
-  const r = visibleRectOf(element).rect;
+export function targetOf(element: Element, forRecording: boolean): RegionTarget {
+  const r =
+    element === document.body ? selectionRect(element, forRecording) : visibleRectOf(element).rect;
   const left = Math.max(0, r.left);
   const right = Math.min(innerWidth, r.right);
   const top = Math.max(0, r.top + scrollY);
@@ -144,7 +145,7 @@ export function startElementSession(options: ElementSessionOptions): () => void 
       preview.hidden = true;
       return;
     }
-    const r = node.getBoundingClientRect();
+    const r = selectionRect(node, options.forRecording);
     preview.hidden = false;
     Object.assign(preview.style, {
       transform: `translate(${r.left}px, ${r.top}px)`,
@@ -158,7 +159,7 @@ export function startElementSession(options: ElementSessionOptions): () => void 
     const target = current(selection);
     picker.lock(target);
     if (!placed || !position) {
-      position = placePanel(target.getBoundingClientRect(), panelSize(), {
+      position = placePanel(selectionRect(target, options.forRecording), panelSize(), {
         w: innerWidth,
         h: innerHeight,
       });
@@ -170,7 +171,10 @@ export function startElementSession(options: ElementSessionOptions): () => void 
     const fitted = clampPosition(
       placed
         ? position
-        : placePanel(target.getBoundingClientRect(), measured, { w: innerWidth, h: innerHeight }),
+        : placePanel(selectionRect(target, options.forRecording), measured, {
+            w: innerWidth,
+            h: innerHeight,
+          }),
       measured,
     );
     placed = true;
@@ -192,7 +196,7 @@ export function startElementSession(options: ElementSessionOptions): () => void 
           tag: target.localName,
           id: target.id,
           classes: [...target.classList].slice(0, 6),
-          size: sizeOf(target),
+          size: sizeOf(selectionRect(target, options.forRecording)),
           clipped: clipOf(target, options.forRecording).clipped,
         },
         position,
@@ -294,7 +298,7 @@ export function startElementSession(options: ElementSessionOptions): () => void 
   function confirm(): void {
     if (!selection || disposed) return;
     const target = current(selection);
-    const measured = targetOf(target);
+    const measured = targetOf(target, options.forRecording);
     const clip = clipOf(target, options.forRecording);
     const warnings = clip.clipped ? ['clipped'] : [];
     const selector = selection.path

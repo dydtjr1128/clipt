@@ -50,14 +50,18 @@ export function encloses(a: Element, b: Element): boolean {
   return false;
 }
 
-/** root와 그 아래 모든 요소를 방문한다. 열린 Shadow DOM 안까지 내려가고 오버레이는 건너뛴다 */
-export function eachElement(root: Element, visit: (el: Element) => void): void {
+/** 열린 Shadow DOM 안까지 방문한다. flat이면 화면 배치대로 slot에 배정된 요소를 따라간다. */
+export function eachElement(root: Element, visit: (el: Element) => void, flat = false): void {
   const stack: Element[] = [root];
   while (stack.length > 0) {
     const el = stack.pop()!;
     if (isOverlay(el)) continue;
     visit(el);
-    for (const child of el.children) stack.push(child);
+    if (flat && el instanceof HTMLSlotElement) {
+      stack.push(...el.assignedElements({ flatten: true }));
+      continue;
+    }
+    if (!flat || !el.shadowRoot) for (const child of el.children) stack.push(child);
     if (el.shadowRoot) for (const child of el.shadowRoot.children) stack.push(child);
   }
 }
@@ -99,8 +103,17 @@ export function labelOf(el: Element): string {
   });
 }
 
-export function sizeOf(el: Element): string {
+/** 높이가 고정된 body 밖으로 흐르는 본문도 문서 스크롤로 볼 수 있다. 녹화는 원래 상자를 쓴다. */
+export function selectionRect(el: Element, forRecording: boolean): DOMRect {
   const r = el.getBoundingClientRect();
+  if (forRecording || el !== document.body || overflowOf(el).y !== 'visible') return r;
+  const root = document.scrollingElement ?? document.documentElement;
+  if (root.scrollHeight <= innerHeight) return r;
+  const height = Math.min(el.scrollHeight, root.scrollHeight - scrollY - r.top);
+  return height > r.height ? new DOMRect(r.left, r.top, r.width, height) : r;
+}
+
+export function sizeOf(r: DOMRect): string {
   return `${Math.round(r.width)}×${Math.round(r.height)}`;
 }
 

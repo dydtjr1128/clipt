@@ -5,6 +5,7 @@ import {
   labelOf,
   layoutParent,
   overflowOf,
+  selectionRect,
   sizeOf,
   visibleRectOf,
 } from './dom-tree';
@@ -153,7 +154,7 @@ export function startElementPicker(options: PickerOptions): Picker {
       box.hidden = label.hidden = true;
       return;
     }
-    const r = target.getBoundingClientRect();
+    const r = selectionRect(target, options.forRecording);
     box.hidden = label.hidden = false;
     box.classList.toggle('is-locked', locked !== null);
     label.classList.toggle('is-locked', locked !== null);
@@ -163,7 +164,7 @@ export function startElementPicker(options: PickerOptions): Picker {
       height: `${r.height}px`,
     });
     labelName.textContent = labelOf(target);
-    labelSize.textContent = sizeOf(target);
+    labelSize.textContent = sizeOf(r);
     // 라벨: 박스 위 바깥 → 공간이 없으면 아래 → 그래도 없으면 안쪽 위
     const labelH = 22;
     const labelW = label.offsetWidth || 120;

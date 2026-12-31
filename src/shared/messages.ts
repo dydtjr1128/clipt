@@ -2,7 +2,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { CliptError, toErrorPayload, type ErrorPayload } from '@/core/errors';
 import type { Job, Mode } from '@/core/job';
 import type { TabAccess } from '@/core/restricted';
-import type { AreaCapture, PageProbe } from '@/core/page';
+import type { AreaCapture, PageProbe, ScrollPosition, ScrollRequest } from '@/core/page';
 import type { RecordFormat } from '@/core/media-profile';
 import type { NormalizedRect } from '@/core/crop';
 import type { Settings } from '@/core/settings';
@@ -148,7 +148,7 @@ export interface Protocol {
     /** fixed·sticky 요소 숨김. keepDescendants가 false면 캡처 대상 안의 요소도 숨긴다. 숨긴 요소 수 */
     'page:hideFixed': (payload: { keepDescendants: boolean } | null) => number;
     /** 문서(준비한 스크롤 영역이 있으면 그 영역)를 스크롤하고 렌더 안정까지 기다려 실제 위치 반환 */
-    'page:scrollTo': (payload: { y: number; lazyWaitMs: number }) => number;
+    'page:scrollTo': (payload: ScrollRequest) => ScrollPosition;
     /** 캡처 후·취소 시 원상 복구 */
     'page:restore': (payload: null) => null;
   };

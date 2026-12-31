@@ -507,6 +507,10 @@
     "message": "Only the visible part was included.",
     "description": "잘림 안내"
   },
+  "noticeLoadTimeout": {
+    "message": "Some content was still loading during capture. Try again when it finishes loading.",
+    "description": "캡처 중 로딩 대기 시간 초과 안내"
+  },
   "noticeRecorderError": {
     "message": "Recording stopped because of an error. Saved up to that point.",
     "description": "인코더 오류 안내"

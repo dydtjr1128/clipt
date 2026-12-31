@@ -15,6 +15,12 @@ function scrollingElement(): Element {
   return document.scrollingElement ?? document.documentElement;
 }
 
+/** 창에서 가로 스크롤바가 차지하는 높이는 조각에 넣지 않는다. */
+export function viewportHeight(): number {
+  const root = document.compatMode === 'BackCompat' ? document.body : document.documentElement;
+  return Math.min(innerHeight, root?.clientHeight || innerHeight);
+}
+
 /** 테두리·스크롤바를 뺀 안쪽 상자 (뷰포트 CSS px) */
 export function boxOf(el: Element): Box {
   const r = el.getBoundingClientRect();
@@ -34,8 +40,11 @@ function scrollsY(el: Element): el is HTMLElement {
   return overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay';
 }
 
-/** 상자가 문서 스크롤이 아닌 overflow 조상에 세로로 가려 있는지 */
-function clippedY(el: Element, box: Box): boolean {
+/** 선택한 상자를 가리는 바깥 스크롤 영역을 안쪽부터 찾는다. 스크롤로 드러낼 수 없는 잘림은 null. */
+export function outerScrollers(el: HTMLElement): HTMLElement[] | null {
+  let box = boxOf(el);
+  if (box.h < 1 || transformed(el)) return null;
+  const parents: HTMLElement[] = [];
   const root = scrollingElement();
   for (
     let node = layoutParent(el);
@@ -44,9 +53,12 @@ function clippedY(el: Element, box: Box): boolean {
   ) {
     if (overflowOf(node).y === 'visible') continue;
     const outer = boxOf(node);
-    if (box.y < outer.y - 1 || box.y + box.h > outer.y + outer.h + 1) return true;
+    if (box.y >= outer.y - 1 && box.y + box.h <= outer.y + outer.h + 1) continue;
+    if (!scrollsY(node) || outer.h < 1 || transformed(node)) return null;
+    parents.push(node);
+    box = outer;
   }
-  return false;
+  return parents;
 }
 
 /**
@@ -56,15 +68,6 @@ function clippedY(el: Element, box: Box): boolean {
 function transformed(el: HTMLElement): boolean {
   const r = el.getBoundingClientRect();
   return Math.abs(r.width - el.offsetWidth) > 1 || Math.abs(r.height - el.offsetHeight) > 1;
-}
-
-/**
- * 창을 스크롤하면 영역 전체가 화면에 들어와 이어 붙일 수 있는지. 화면보다 크거나, 다른 영역에 가려 있거나,
- * 확대·축소돼 그려지면 다 담을 수 없다
- */
-function fitsViewport(area: HTMLElement): boolean {
-  const box = boxOf(area);
-  return box.h >= 1 && box.h <= innerHeight && !clippedY(area, box) && !transformed(area);
 }
 
 /** 요소를 세로로 가린 가장 가까운 overflow 조상. 가리는 조상이 없으면 null */
@@ -85,12 +88,11 @@ function nearestClipperY(el: Element): Element | null {
 
 /**
  * 요소 캡처에서 문서 대신 스크롤할 영역: 스크롤되는 요소 자신, 아니면 요소를 세로로 가린 가장 가까운 조상이
- * 스크롤되는 상자일 때. overflow: hidden처럼 스크롤로 펼칠 수 없게 가렸거나 영역을 화면에 다 보일 수 없으면
- * null이고, 그때는 보이는 부분만 담는다
+ * 스크롤되는 상자일 때. 바깥 스크롤로도 드러낼 수 없는 경우는 보이는 부분만 담는다
  */
 export function scrollAreaOf(el: Element): HTMLElement | null {
   const area = scrollsY(el) ? el : nearestClipperY(el);
-  return area && scrollsY(area) && fitsViewport(area) ? area : null;
+  return area && scrollsY(area) && outerScrollers(area) ? area : null;
 }
 
 /** 페이지가 문서 스크롤을 막아 둔 앱 화면인지. 뷰포트 overflow는 html, html이 visible이면 body에서 온다 */
@@ -159,5 +161,10 @@ export function mainScrollArea(): HTMLElement | null {
       bestSize = size;
     }
   }
-  return best && fitsViewport(best) && onTop(best) ? best : null;
+  return best &&
+    best.clientHeight <= viewportHeight() &&
+    outerScrollers(best)?.length === 0 &&
+    onTop(best)
+    ? best
+    : null;
 }

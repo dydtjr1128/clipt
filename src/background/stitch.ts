@@ -29,6 +29,8 @@ export interface StitchResult {
   scale: number;
   /** 문서 대신 스크롤 영역을 스크롤해 찍었는지 */
   scrolledArea: boolean;
+  /** 로딩이 끝나기 전에 대기 한도에 도달한 조각이 있는지 */
+  timedOut: boolean;
 }
 
 export interface StitchOptions {
@@ -71,7 +73,12 @@ async function drawPieces(
   target: StitchTarget,
   settings: Settings,
   options: StitchOptions,
-): Promise<{ canvas: OffscreenCanvas; plan: StitchPlan; area: AreaCapture | null }> {
+): Promise<{
+  canvas: OffscreenCanvas;
+  plan: StitchPlan;
+  area: AreaCapture | null;
+  timedOut: boolean;
+}> {
   const hideFixedFrom = settings.fullpage.hideFixed ? (options.hideFixedFrom ?? 1) : null;
   // 영역은 먼저 준비해야(화면 안으로 옮기고 다시 잼) 계획할 수 있다. 문서는 계획한 조각 수로 스크롤바를 정한다
   const area = options.area
@@ -97,8 +104,10 @@ async function drawPieces(
   const { canvas, ctx } = createCanvas(plan);
   const multi = plan.pieces.length > 1;
   if (!area) await sendToTab(job.tabId, 'page:prepare', { hideScrollbar: multi });
-  // 영역을 스크롤하면 영역 안의 sticky 머리도 조각마다 반복되므로, 두 번째 조각부터는 대상 안의 요소도 숨긴다
-  const hideAllFrom = area && hideFixedFrom !== null ? Math.max(hideFixedFrom, 1) : null;
+  // 긴 요소 안의 sticky 머리도 조각마다 반복되므로, 두 번째 조각부터는 대상 안의 요소도 숨긴다
+  const hideAllFrom =
+    (area || job.mode === 'element') && hideFixedFrom !== null ? Math.max(hideFixedFrom, 1) : null;
+  let timedOut = false;
 
   for (const [index, piece] of plan.pieces.entries()) {
     await assertActive(job.id);
@@ -115,18 +124,27 @@ async function drawPieces(
     // 스크롤하거나 스타일을 바꿨으면 렌더가 안정될 때까지 기다린다. 조각이 하나여도 계획한 위치가 지금과 다르면
     // (영역을 그린 뒤 화면 밖으로 스크롤) 스크롤해야 한다. 스크롤 영역은 준비하며 창을 옮겼을 수 있어 항상 기다린다.
     // 자를 위치는 응답받은 실제 위치로 계산한다
-    const scrollY =
+    const position =
       area || multi || hideNow || piece.scrollY !== page.scroll.y
         ? await sendToTab(job.tabId, 'page:scrollTo', {
             y: piece.scrollY,
+            top: Math.max(0, (area?.target ?? target).y) + piece.offset,
+            height: piece.height,
             lazyWaitMs: settings.fullpage.lazyWaitMs,
           })
-        : page.scroll.y;
+        : { scrollY: page.scroll.y, originY: 0, timedOut: false };
+    timedOut ||= position.timedOut;
+    await assertActive(job.id);
     const bitmap = await decode(await captureShot(windowId, { format: 'png' }));
     try {
-      const r = area
-        ? pieceRects(piece, scrollY, area.target, page.dpr, plan.scale, area.box.y)
-        : pieceRects(piece, scrollY, target, page.dpr, plan.scale);
+      const r = pieceRects(
+        piece,
+        position.scrollY,
+        area?.target ?? target,
+        page.dpr,
+        plan.scale,
+        position.originY,
+      );
       ctx.drawImage(bitmap, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
     } finally {
       bitmap.close();
@@ -135,7 +153,7 @@ async function drawPieces(
   if (multi) {
     await patchJob(job.id, { progress: { done: plan.pieces.length, total: plan.pieces.length } });
   }
-  return { canvas, plan, area };
+  return { canvas, plan, area, timedOut };
 }
 
 export async function stitchCapture(
@@ -164,5 +182,6 @@ export async function stitchCapture(
     height: plan.height,
     scale: plan.scale,
     scrolledArea: area !== null,
+    timedOut: drawn.timedOut,
   };
 }
