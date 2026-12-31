@@ -3,6 +3,11 @@
   all: initial;
 }
 
+:host::backdrop {
+  background: transparent !important;
+  pointer-events: none !important;
+}
+
 .layer {
   position: fixed;
   inset: 0;
@@ -25,6 +30,14 @@
 .layer *::before,
 .layer *::after {
   box-sizing: border-box;
+}
+
+.frame-cover {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  cursor: crosshair;
 }
 
 /* 안내 토스트 */

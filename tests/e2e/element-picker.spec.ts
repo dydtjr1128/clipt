@@ -1,11 +1,18 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect, SITE, sendToBackground, tabIdOf } from './fixtures';
+import { expectColor, readResult, samplePixels } from './result';
+import { PALETTE } from './site';
 
 const URL = `${SITE}/blocks`;
 
-async function startElementMode(context: BrowserContext, openControlWindow: () => Promise<Page>) {
+async function startElementMode(
+  context: BrowserContext,
+  openControlWindow: () => Promise<Page>,
+  prepare?: (page: Page) => Promise<void>,
+) {
   const site = await context.newPage();
   await site.goto(URL);
+  await prepare?.(site);
   await site.bringToFront();
   const control = await openControlWindow();
   const tabId = await tabIdOf(control, URL);
@@ -59,6 +66,145 @@ test('링크를 클릭해도 이동하지 않고 선택이 고정된다', async 
   await site.mouse.move(block.x + 20, block.y + 20);
   await site.waitForTimeout(100);
   await expect(site.locator('clipt-overlay .hl-label')).toContainText('a#link');
+});
+
+test('루트에 transform이 있어도 화면을 채운 요소를 고르면 패널이 보이고 스크롤은 그대로다', async ({
+  context,
+  openControlWindow,
+}) => {
+  const { site } = await startElementMode(context, openControlWindow, (page) =>
+    page.evaluate(() => {
+      document.documentElement.style.transform = 'translateZ(0)';
+      document.getElementById('spacer')!.style.height = '3000px';
+      window.scrollTo(0, 1300);
+    }),
+  );
+  await site.mouse.click(450, 300);
+  const panel = site.locator('clipt-overlay .panel');
+  await expect(panel.locator('.panel-confirm')).toBeFocused();
+  await expect(panel).toBeInViewport({ ratio: 1 });
+  await expect(site.locator('clipt-overlay .info-tag')).toHaveText('div#spacer');
+  await site.keyboard.press('ArrowUp');
+  await expect(site.locator('clipt-overlay .info-tag')).toHaveText('body');
+  await expect(panel).toBeInViewport({ ratio: 1 });
+  expect(await site.evaluate(() => scrollY)).toBe(1300);
+});
+
+for (const surface of ['dialog', 'popover', 'iframe'] as const) {
+  test(`화면 전체를 덮는 ${surface} 위에서 패널로 확정하면 선택 UI 없이 캡처된다`, async ({
+    context,
+    openControlWindow,
+  }) => {
+    const { site } = await startElementMode(context, openControlWindow, (page) =>
+      page.evaluate(
+        async ({ surface, color }) => {
+          const node = document.createElement(surface === 'popover' ? 'section' : surface);
+          node.id = 'surface';
+          node.style.cssText =
+            'position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;' +
+            'margin:0;padding:0;border:0;background:' +
+            color;
+          document.body.replaceChildren(node);
+          if (node instanceof HTMLDialogElement) node.showModal();
+          else if (node instanceof HTMLIFrameElement) {
+            const loaded = new Promise<void>((resolve) => {
+              node.onload = () => resolve();
+            });
+            node.srcdoc = `<body style="margin:0;min-height:100vh;background:${color}" onclick="parent.document.title='clicked'">`;
+            await loaded;
+          } else {
+            node.popover = 'manual';
+            node.showPopover();
+          }
+        },
+        { surface, color: `rgb(${PALETTE.block.join(',')})` },
+      ),
+    );
+    await site.mouse.move(250, 150);
+    await site.mouse.click(250, 150);
+    await expect(site.locator('clipt-overlay .info-tag')).toHaveText(
+      `${surface === 'popover' ? 'section' : surface}#surface`,
+    );
+    const button = site.locator('clipt-overlay .panel-confirm');
+    await button.click({ trial: true, timeout: 3000 });
+    const opened = context.waitForEvent('page', (p) => p.url().includes('/result.html?id='));
+    await button.click();
+    const result = await opened;
+    const { width, height } = await readResult(result);
+    expect([width, height]).toEqual(await site.evaluate(() => [innerWidth, innerHeight]));
+    for (const color of await samplePixels(result, [
+      [2, 2],
+      [width - 100, height - 100],
+      [width / 2, height / 2],
+    ])) {
+      expectColor(color, PALETTE.block);
+    }
+    await expect(site.locator('clipt-overlay')).toHaveCount(0);
+    if (surface === 'iframe') {
+      await expect(site).toHaveTitle('blocks');
+      await site.bringToFront();
+      await site.mouse.click(250, 150);
+      await expect(site).toHaveTitle('clicked');
+    } else {
+      await expect(
+        site.locator(surface === 'dialog' ? 'dialog:modal' : ':popover-open'),
+      ).toHaveCount(1);
+    }
+  });
+}
+
+test('열린 Shadow DOM 모달에서 패널을 조작해도 페이지의 닫기 동작은 실행되지 않는다', async ({
+  context,
+  openControlWindow,
+}) => {
+  const { site } = await startElementMode(context, openControlWindow, (page) =>
+    page.evaluate(() => {
+      const host = document.createElement('div');
+      host.innerHTML = '<button id="slotted">test</button>';
+      document.body.replaceChildren(host);
+      const dialog = document.createElement('dialog');
+      dialog.innerHTML = '<slot></slot>';
+      dialog.style.cssText = 'margin:0;width:180px;height:100px';
+      dialog.onclick = (event) => {
+        if (event.clientX > dialog.getBoundingClientRect().right) dialog.close();
+      };
+      host.attachShadow({ mode: 'open' }).append(dialog);
+      dialog.showModal();
+    }),
+  );
+  const btn = (await site.locator('#slotted').boundingBox())!;
+  await site.mouse.click(btn.x + 5, btn.y + 5);
+  await site.locator('clipt-overlay .chip').first().click({ timeout: 3000 });
+  await expect(site.locator('dialog:modal')).toHaveCount(1);
+  await expect(site.locator('clipt-overlay .info-tag')).toHaveText('body');
+});
+
+test('iframe 위에 겹친 목록과 iframe을 감싼 목록에서 휠로 스크롤한다', async ({
+  context,
+  openControlWindow,
+}) => {
+  const { site } = await startElementMode(context, openControlWindow, (page) =>
+    page.evaluate(() => {
+      document.body.innerHTML = `
+        <div id="outer" style="width:500px;height:250px;overflow:auto">
+          <iframe style="width:450px;height:700px"></iframe>
+        </div>
+        <div id="front" style="position:fixed;top:0;left:0;width:150px;height:200px;overflow:auto">
+          <div style="height:500px"></div>
+        </div>`;
+    }),
+  );
+  for (const [x, selector] of [
+    [300, '#outer'],
+    [100, '#front'],
+  ] as const) {
+    await site.mouse.move(x, 100);
+    await site.mouse.wheel(0, 80);
+    await expect
+      .poll(() => site.locator(selector).evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(0);
+  }
+  expect(await site.evaluate(() => scrollY)).toBe(0);
 });
 
 test('Shadow DOM 내부 요소가 하이라이트된다', async ({ context, openControlWindow }) => {

@@ -1,5 +1,13 @@
 import { t } from '@/shared/i18n';
-import { deepElementFromPoint, isSelectable, labelOf, sizeOf } from './dom-tree';
+import {
+  deepElementFromPoint,
+  isSelectable,
+  labelOf,
+  layoutParent,
+  overflowOf,
+  sizeOf,
+  visibleRectOf,
+} from './dom-tree';
 import { createOverlay, el, fromOverlay, type Overlay } from './overlay/host';
 
 /**
@@ -40,8 +48,80 @@ const BLOCKED_EVENTS = [
   'touchend',
 ] as const;
 
+/** 모달 바깥의 요소는 최상위 레이어에 표시해도 입력을 받지 못한다. slot과 Shadow 경계도 따라간다. */
+function pickerParent(): Element {
+  let active = document.activeElement;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  for (const start of [active, deepElementFromPoint(innerWidth / 2, innerHeight / 2)]) {
+    for (let node = start; node; node = layoutParent(node)) {
+      if (node.matches('dialog:modal')) return node;
+    }
+  }
+  return document.querySelector('dialog:modal') ?? document.documentElement;
+}
+
 export function startElementPicker(options: PickerOptions): Picker {
-  const overlay = createOverlay('picker');
+  const overlay = createOverlay('picker', pickerParent());
+  // 패널 클릭이 페이지의 모달 닫기 등으로 이어지지 않게 한다. 확정 시 host가 제거된 뒤에도
+  // 이미 시작한 클릭은 기존 경로로 버블링하므로 Shadow root에서 막는다.
+  for (const type of BLOCKED_EVENTS) {
+    overlay.root.addEventListener(type, (event) => event.stopPropagation());
+  }
+
+  // iframe 안의 클릭은 상위 창으로 오지 않는다. 포인터가 들어간 프레임 앞에서만 입력을 받는다.
+  const cover = el('div', 'frame-cover', { hidden: '' });
+  overlay.layer.append(cover);
+  function coverFrame(frame: Element): void {
+    const { rect } = visibleRectOf(frame);
+    cover.hidden = false;
+    Object.assign(cover.style, {
+      transform: `translate(${rect.left}px, ${rect.top}px)`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+    });
+  }
+
+  const initialFrame = document.querySelector('iframe:hover');
+  if (initialFrame) coverFrame(initialFrame);
+  function onFrameEnter(event: PointerEvent): void {
+    const target = event.composedPath()[0];
+    if (target instanceof HTMLIFrameElement) {
+      coverFrame(target);
+      onMove(event);
+    }
+  }
+
+  function targetAt(x: number, y: number): Element | null {
+    if (!cover.hidden) cover.hidden = true;
+    const target = deepElementFromPoint(x, y);
+    if (target instanceof HTMLIFrameElement) coverFrame(target);
+    return target;
+  }
+
+  function fromControls(event: Event): boolean {
+    return fromOverlay(event, overlay) && event.composedPath()[0] !== cover;
+  }
+
+  cover.addEventListener('wheel', (event) => {
+    if (event.ctrlKey || !event.deltaY) return;
+    // 덮개가 받은 세로 휠은 원래 위치의 목록부터 스크롤한다. 끝에 닿으면 상위 영역으로 넘긴다.
+    for (let node = targetAt(event.clientX, event.clientY); node; node = layoutParent(node)) {
+      if (node === document.scrollingElement) break;
+      if (
+        node.scrollHeight <= node.clientHeight ||
+        !['auto', 'scroll'].includes(overflowOf(node).y)
+      )
+        continue;
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientHeight : 1;
+      const before = node.scrollTop;
+      node.scrollBy({ top: event.deltaY * unit, behavior: 'instant' });
+      if (before !== node.scrollTop) {
+        event.preventDefault();
+        break;
+      }
+    }
+  });
+
   const box = el('div', 'hl-box', { hidden: '' });
   for (const corner of ['tl', 'tr', 'bl', 'br']) box.append(el('i', `corner corner-${corner}`));
   const label = el('div', 'hl-label', { hidden: '' });
@@ -98,26 +178,29 @@ export function startElementPicker(options: PickerOptions): Picker {
     if (raf || disposed) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
-      if (!locked && pointer.x >= 0) hovered = deepElementFromPoint(pointer.x, pointer.y);
+      if (pointer.x >= 0 && (!locked || !cover.hidden)) {
+        const target = targetAt(pointer.x, pointer.y);
+        if (!locked) hovered = target;
+      }
       render();
     });
   }
 
   function onMove(event: PointerEvent): void {
-    if (fromOverlay(event, overlay)) return;
+    if (fromControls(event)) return;
     pointer = { x: event.clientX, y: event.clientY };
     if (event.clientY < 60) toast.classList.remove('is-hidden');
-    if (!locked) schedule();
+    if (!locked || !cover.hidden) schedule();
   }
 
   function onBlocked(event: Event): void {
-    if (disposed || fromOverlay(event, overlay)) return;
+    if (disposed || fromControls(event)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.type !== 'click' || locked) return;
     const click = event as MouseEvent;
     if (click.button !== 0) return;
-    const target = deepElementFromPoint(click.clientX, click.clientY) ?? hovered;
+    const target = targetAt(click.clientX, click.clientY) ?? hovered;
     if (target) api.lock(target);
   }
 
@@ -126,8 +209,8 @@ export function startElementPicker(options: PickerOptions): Picker {
     const valid = (el: Element | null) => (el?.isConnected && isSelectable(el) ? el : null);
     return (
       valid(hovered) ??
-      (pointer.x >= 0 ? valid(deepElementFromPoint(pointer.x, pointer.y)) : null) ??
-      valid(deepElementFromPoint(innerWidth / 2, innerHeight / 2))
+      (pointer.x >= 0 ? valid(targetAt(pointer.x, pointer.y)) : null) ??
+      valid(targetAt(innerWidth / 2, innerHeight / 2))
     );
   }
 
@@ -160,6 +243,7 @@ export function startElementPicker(options: PickerOptions): Picker {
   const onViewportChange = () => schedule();
   const toastTimer = setTimeout(() => toast.classList.add('is-hidden'), 3000);
   addEventListener('pointermove', onMove, { capture: true, passive: true });
+  addEventListener('pointerover', onFrameEnter, true);
   for (const type of BLOCKED_EVENTS) addEventListener(type, onBlocked, true);
   addEventListener('keydown', onKey, true);
   addEventListener('scroll', onViewportChange, true);
@@ -192,6 +276,7 @@ export function startElementPicker(options: PickerOptions): Picker {
       cancelAnimationFrame(raf);
       clearTimeout(toastTimer);
       removeEventListener('pointermove', onMove, { capture: true });
+      removeEventListener('pointerover', onFrameEnter, true);
       for (const type of BLOCKED_EVENTS) removeEventListener(type, onBlocked, true);
       removeEventListener('keydown', onKey, true);
       removeEventListener('scroll', onViewportChange, true);
