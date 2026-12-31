@@ -35,7 +35,7 @@ export function RecoveryBanner() {
   }
 
   return (
-    <aside class="banner banner-warn" role="alert" data-banner="recovery">
+    <div class="banner banner-warn" role="alert" data-banner="recovery">
       <span class="banner-text">{t('recoverMessage')}</span>
       <button
         type="button"
@@ -48,6 +48,6 @@ export function RecoveryBanner() {
       <button type="button" class="banner-btn" disabled={busy} onClick={() => void discard()}>
         {t('recoverDiscard')}
       </button>
-    </aside>
+    </div>
   );
 }

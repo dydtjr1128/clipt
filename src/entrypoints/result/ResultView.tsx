@@ -215,9 +215,9 @@ function Result({ meta, blob, url }: { meta: ResultMeta; blob: Blob; url: string
         </div>
       </header>
       {error && (
-        <aside class="banner banner-warn" role="alert">
+        <div class="banner banner-warn" role="alert">
           {error}
-        </aside>
+        </div>
       )}
       <ResultNotices meta={meta} />
       <div class="result-body">

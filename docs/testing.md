@@ -11,6 +11,12 @@
 
 CI(`.github/workflows/ci.yml`)는 PR과 main 푸시마다 정적 검사·단위 테스트·빌드와 E2E 전체를 돌린다.
 
+## 도구 버전을 갱신할 때
+
+- `typescript-eslint`의 TypeScript 지원 범위를 먼저 확인한다. 현재 8.79.0은 `>=4.8.4 <6.1.0`을 요구하므로 프로젝트의 컴파일러는 6.0.3을 유지한다.
+- 빌드 도구가 가져오는 `css-what`·`domutils`의 감사 경고를 해소하기 위해 `package.json`에서 `linkedom@0.18.15`와 `vite-prerender-plugin@0.5.15`에 한해 HTML 파서 버전을 지정한다. 상위 패키지를 갱신할 때는 이 지정을 뺀 잠금 파일로 `npm audit`을 확인하고, 더는 필요 없는 지정은 제거한다.
+- `npm ci`, `npm audit --omit=dev`, 전체 검사와 `npm run check:release`로 실제 설치·테스트·배포 파일을 확인한다.
+
 ## 단위 테스트가 맡는 것 (`tests/unit`)
 
 계산과 규칙은 `src/core`에 순수 함수로 두고 여기서 확인한다.

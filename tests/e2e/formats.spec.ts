@@ -105,6 +105,7 @@ test('폴백으로 저장된 결과는 결과 페이지에 사유를 알린다',
   });
   await page.goto(page.url().replace(/result\.html.*/, 'result.html?id=fallback'));
   const banner = page.locator('[data-banner="notices"]');
+  await expect(banner).toHaveRole('status');
   await expect(banner).toContainText('MP4');
   await expect(banner).toContainText('WebM');
   await expect(banner.locator('li')).toHaveCount(2);
