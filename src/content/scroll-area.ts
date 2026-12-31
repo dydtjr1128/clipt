@@ -1,16 +1,16 @@
-import { deepElementFromPoint, eachElement, encloses, layoutParent, overflowOf } from './dom-tree';
+import {
+  deepElementFromPoint,
+  eachElement,
+  encloses,
+  boxOf,
+  layoutParent,
+  overflowOf,
+} from './dom-tree';
 
 /**
  * 문서 대신 스크롤하며 이어 붙일 영역(스크롤 상자) 찾기 (docs/architecture.md 8.1절).
  * 앱형 페이지는 문서가 아니라 안쪽 상자(body 포함)가 스크롤되므로 그 상자를 스크롤해야 전체 내용을 담는다.
  */
-export interface Box {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
 function scrollingElement(): Element {
   return document.scrollingElement ?? document.documentElement;
 }
@@ -19,17 +19,6 @@ function scrollingElement(): Element {
 export function viewportHeight(): number {
   const root = document.compatMode === 'BackCompat' ? document.body : document.documentElement;
   return Math.min(innerHeight, root?.clientHeight || innerHeight);
-}
-
-/** 테두리·스크롤바를 뺀 안쪽 상자 (뷰포트 CSS px) */
-export function boxOf(el: Element): Box {
-  const r = el.getBoundingClientRect();
-  return {
-    x: r.left + el.clientLeft,
-    y: r.top + el.clientTop,
-    w: el.clientWidth,
-    h: el.clientHeight,
-  };
 }
 
 /** 사용자가 세로로 스크롤할 수 있는 상자인지. 문서 스크롤은 창 스크롤로 다룬다 */
